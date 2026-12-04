@@ -1,0 +1,22 @@
+{
+  "name": "ai-limits",
+  "version": "0.4.0",
+  "description": "Claude, Codex ve Gemini'nin 5 saatlik ve haftalık limitlerini mesaj kutusunun üstünde gösterir",
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "meteciftci",
+    "url": "https://github.com/meteciftci"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/meteciftci/claude-desktop-mods/tree/main/ai-limits",
+  "repository": "https://github.com/meteciftci/claude-desktop-mods",
+  "keywords": [
+    "rate-limits",
+    "usage",
+    "quota",
+    "codex",
+    "antigravity",
+    "gemini",
+    "status"
+  ]
+}
