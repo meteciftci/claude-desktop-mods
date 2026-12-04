@@ -45,6 +45,8 @@ const AGY = JSON.stringify({
   },
 })
 
+let codexUsed = 45
+const codex = () => CODEX.replace('"usedPercent":45', `"usedPercent":${codexUsed}`)
 const RUNS = 'R|parser|codex|1\nR|bakis|agy|\nR|uc|codex|\nR|dort|codex|\nD|eski|codex|exit=0 out=x\n'
 const RUNS_LATER = 'R|bakis|agy|\nD|parser|codex|exit=0 out=x\nD|uc|codex|exit=130 error=cancelled\nD|dort|codex|exit=1 out=x\nD|eski|codex|exit=0 out=x\n'
 
@@ -83,7 +85,7 @@ test('the band shows what is left of the six quotas, and warns once about a low 
   })
   on('process.run', (_, e) => {
     const script = e.argv[2] ?? ''
-    const stdout = script.includes('.sidekicks-runs') ? RUNS : script.includes('app-server') ? CODEX : script.includes('/usage') ? AGY : ''
+    const stdout = script.includes('.sidekicks-runs') ? RUNS : script.includes('app-server') ? codex() : script.includes('/usage') ? AGY : ''
 
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -111,6 +113,14 @@ test('the band shows what is left of the six quotas, and warns once about a low 
   // The Codex week is at 5%: one warning, and not again on the next reading.
   expect(told.filter(text => text.startsWith('Codex: haftalık limitin %5'))).toHaveLength(1)
   expect(told.some(text => /Claude|Gemini/.test(text))).toBe(false)
+
+  // The refresh button reads every tool again at once.
+  expect((await band.find({ type: 'Button', key: 'refresh' }))?.props.label).toBe('↻')
+  codexUsed = 50
+  await band.press({ key: 'refresh' })
+  expect(await band.find({ type: 'Text', text: /^%50$/ })).toBeDefined()
+  // Back to its resting label once the reading is done.
+  expect((await band.find({ type: 'Button', key: 'refresh' }))?.props.label).toBe('↻')
 
   await $.command.run(LIMITLER)
   expect(await band.find({ type: 'Text', text: /^Claude$/ })).toBeUndefined()

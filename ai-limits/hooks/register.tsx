@@ -22,6 +22,7 @@ const limits = atom({ plugin: 'ai-limits', key: 'limits' } as const, empty, {
 })
 
 const isHidden = atom({ plugin: 'ai-limits', key: 'isHidden' } as const, false)
+const isRefreshing = atom({ plugin: 'ai-limits', key: 'isRefreshing' } as const, false)
 const none: Run[] = []
 const runs = atom({ plugin: 'ai-limits', key: 'runs' } as const, none)
 
@@ -266,22 +267,38 @@ async function readChoice($: EngineInterface) {
   await update($, isHidden, () => hidden)
 }
 
-// Each tool is read on its own, so a slow one does not hold the others back.
-const busy = new Set<string>()
+// Each tool is read on its own, so a slow one does not hold the others back. A
+// reading asked for while one is under way waits for that one.
+const reading = new Map<string, Promise<unknown>>()
 
 function once(key: string, work: () => Promise<unknown>) {
-  if (busy.has(key)) return
-  busy.add(key)
-  work()
+  const under = reading.get(key)
+  if (under) return under
+  const next = work()
     .catch(() => undefined)
-    .finally(() => busy.delete(key))
+    .finally(() => reading.delete(key))
+  reading.set(key, next)
+
+  return next
 }
 
 function refresh($: EngineInterface) {
-  once('choice', () => readChoice($))
-  once('claude', async () => keep($, 'claude', claudeQuota((await $.session.usage()).rateLimits)))
-  once('codex', async () => keep($, 'codex', parseCodex(await shell($, CODEX_SCRIPT, 30000))))
-  once('gemini', async () => keep($, 'gemini', parseGemini(await shell($, AGY_SCRIPT, 60000, '/tmp'))))
+  return Promise.all([
+    once('choice', () => readChoice($)),
+    once('claude', async () => keep($, 'claude', claudeQuota((await $.session.usage()).rateLimits))),
+    once('codex', async () => keep($, 'codex', parseCodex(await shell($, CODEX_SCRIPT, 30000)))),
+    once('gemini', async () => keep($, 'gemini', parseGemini(await shell($, AGY_SCRIPT, 60000, '/tmp')))),
+  ])
+}
+
+// The refresh button: every tool and the running jobs at once, the button showing it is busy.
+async function refreshNow($: EngineInterface) {
+  await update($, isRefreshing, () => true)
+  try {
+    await Promise.all([refresh($), once('runs', () => readRuns($))])
+  } finally {
+    await update($, isRefreshing, () => false)
+  }
 }
 
 // What is left, from 100 down to 0. A quota past its reset is whole again.
@@ -326,10 +343,10 @@ function meter(ui: any, left: number) {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'limitler', description: 'Limit şeridini gizle ya da göster' })
-    $.clock.every(EVERY_MS, () => refresh($))
-    $.clock.every(RUNS_EVERY_MS, () => void readRuns($))
-    refresh($)
-    void readRuns($)
+    $.clock.every(EVERY_MS, () => void refresh($))
+    $.clock.every(RUNS_EVERY_MS, () => void once('runs', () => readRuns($)))
+    void refresh($)
+    void once('runs', () => readRuns($))
 
     return next(e)
   })
@@ -338,7 +355,7 @@ export const register: Register = on => {
     const hidden = (await $.store.get('isHidden')) !== true
     await $.store.set('isHidden', hidden)
     await update($, isHidden, () => hidden)
-    if (!hidden) refresh($)
+    if (!hidden) void refresh($)
 
     return { text: hidden ? 'Limit şeridi gizlendi.' : 'Limit şeridi gösteriliyor.' }
   })
@@ -355,8 +372,9 @@ export const register: Register = on => {
     const running = await read($, runs)
     if (e.props.hasSurvey || (!shown.length && !running.length) || (await read($, isHidden))) return next(e)
     const now = await $.clock.now()
+    const busy = await read($, isRefreshing)
     const ui = $.ui.resolve(e)
-    const { Box, Text } = ui
+    const { Box, Text, Button } = ui
 
     const cell = (label: string, w: Win | undefined) => {
       const left = w ? remaining(w, now) : 0
@@ -373,34 +391,37 @@ export const register: Register = on => {
     }
 
     return (
-      <Box flexDirection="column">
-        {shown.map(([id, name]) => (
-          <Box columnGap={2} alignItems="center">
-            <Box width={8}>
-              <Text bold>{name}</Text>
+      <Box flexDirection="row" justifyContent="space-between" alignItems="flex-start">
+        <Box flexDirection="column">
+          {shown.map(([id, name]) => (
+            <Box columnGap={2} alignItems="center">
+              <Box width={8}>
+                <Text bold>{name}</Text>
+              </Box>
+              {cell('5 saat', data[id].short)}
+              {cell('Hafta', data[id].week)}
             </Box>
-            {cell('5 saat', data[id].short)}
-            {cell('Hafta', data[id].week)}
-          </Box>
-        ))}
-        {running.length > 0 && (
-          <Box columnGap={2} alignItems="center">
-            <Box width={8}>
-              <Text bold>Ajanlar</Text>
-            </Box>
-            {running.slice(0, RUNS_SHOWN).map(run => (
-              <Text>
-                {run.name}
-                <Text dimColor>
-                  {' '}
-                  {AGENTS[run.agent] ?? run.agent}
-                  {run.seconds === undefined ? '' : `, ${span(run.seconds)}`}
+          ))}
+          {running.length > 0 && (
+            <Box columnGap={2} alignItems="center">
+              <Box width={8}>
+                <Text bold>Ajanlar</Text>
+              </Box>
+              {running.slice(0, RUNS_SHOWN).map(run => (
+                <Text>
+                  {run.name}
+                  <Text dimColor>
+                    {' '}
+                    {AGENTS[run.agent] ?? run.agent}
+                    {run.seconds === undefined ? '' : `, ${span(run.seconds)}`}
+                  </Text>
                 </Text>
-              </Text>
-            ))}
-            {running.length > RUNS_SHOWN && <Text dimColor>+{running.length - RUNS_SHOWN}</Text>}
-          </Box>
-        )}
+              ))}
+              {running.length > RUNS_SHOWN && <Text dimColor>+{running.length - RUNS_SHOWN}</Text>}
+            </Box>
+          )}
+        </Box>
+        <Button key="refresh" label={busy ? '…' : '↻'} plain dimColor onPress={() => (busy ? undefined : refreshNow($))} />
       </Box>
     )
   })

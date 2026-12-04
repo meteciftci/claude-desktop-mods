@@ -40,9 +40,10 @@ Nothing else needs to be installed: each tool is asked directly.
 - The desktop app starts without your login shell's `PATH`, so the plugin asks your login shell (`$SHELL -lc`) for it and also looks in `/opt/homebrew/bin`, `/usr/local/bin` and `~/.local/bin`. CLIs installed through Homebrew, npm or a Node version manager are found.
 - A tool that is not installed, not signed in or slow does not block the others; its row is left out until it answers. A reading that misses one window keeps the last value of that window.
 
-## Command
+## Controls
 
-`/limitler` hides or shows the band. The choice is remembered across sessions.
+- **↻** at the top right of the band reads every tool and the running jobs again right away, instead of waiting for the next 5-minute reading. It shows `…` while the reading is under way (the Codex reading takes about 6 seconds).
+- `/limitler` hides or shows the band. The choice is remembered across sessions.
 
 ## Requirements
 

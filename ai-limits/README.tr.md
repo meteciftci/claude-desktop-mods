@@ -40,9 +40,10 @@ Başka bir şey kurmanız gerekmez; her araca doğrudan sorulur.
 - Masaüstü uygulaması giriş kabuğunuzun `PATH`'i olmadan başlar; eklenti bu yüzden `PATH`'i giriş kabuğunuza (`$SHELL -lc`) sorar, ayrıca `/opt/homebrew/bin`, `/usr/local/bin` ve `~/.local/bin` klasörlerine bakar. Homebrew, npm ya da bir Node sürüm yöneticisiyle kurulmuş CLI'lar bulunur.
 - Kurulu olmayan, oturumu açık olmayan ya da yavaş bir araç ötekileri bekletmez; yanıt verene kadar satırı görünmez. Bir dönemi eksik gelen okuma, o dönemin son değerini korur.
 
-## Komut
+## Kontroller
 
-`/limitler` şeridi gizler ya da gösterir. Tercih oturumlar arasında hatırlanır.
+- Şeridin sağ üst köşesindeki **↻**, bir sonraki 5 dakikalık okumayı beklemeden bütün araçları ve çalışan işleri hemen yeniden okur. Okuma sürerken `…` görünür (Codex okuması yaklaşık 6 saniye sürer).
+- `/limitler` şeridi gizler ya da gösterir. Tercih oturumlar arasında hatırlanır.
 
 ## Gerekenler
 
