@@ -390,23 +390,15 @@ export const register: Register = on => {
       )
     }
 
-    // The refresh button closes the first row, so it stays at the top right however the band is laid out.
-    const refresh = (
-      <Box key="refresh-slot" flexGrow={1} justifyContent="flex-end">
-        <Button key="refresh" label={busy ? '…' : '↻'} plain dimColor onPress={() => (busy ? undefined : refreshNow($))} />
-      </Box>
-    )
-
     return (
-      <Box flexDirection="column">
-        {shown.map(([id, name], index) => (
+      <Box flexDirection="column" width="100%" paddingRight={4}>
+        {shown.map(([id, name]) => (
           <Box key={id} columnGap={2} alignItems="center">
             <Box width={8}>
               <Text bold>{name}</Text>
             </Box>
             {cell('5 saat', data[id].short)}
             {cell('Hafta', data[id].week)}
-            {index === 0 && refresh}
           </Box>
         ))}
         {running.length > 0 && (
@@ -425,9 +417,12 @@ export const register: Register = on => {
               </Text>
             ))}
             {running.length > RUNS_SHOWN && <Text dimColor>+{running.length - RUNS_SHOWN}</Text>}
-            {!shown.length && refresh}
           </Box>
         )}
+        {/* Out of the flow, so it sits at the top right without changing any row's size. */}
+        <Box key="refresh-slot" position="absolute" top={0} right={0}>
+          <Button key="refresh" label={busy ? '…' : '↻'} plain dimColor onPress={() => (busy ? undefined : refreshNow($))} />
+        </Box>
       </Box>
     )
   })
