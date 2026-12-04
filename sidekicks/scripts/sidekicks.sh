@@ -1,0 +1,420 @@
+#!/usr/bin/env bash
+# sidekicks: background wrapper around the Codex CLI and the Antigravity CLI (agy). Outputs stay in <project>/.sidekicks-runs/<name>/.
+#   sidekicks.sh [-a codex|agy] [-m MODEL] [-e EFFORT] [-w] <command> ...   (agent default: SIDEKICKS_AGENT, else codex)
+#       model/effort defaults: SIDEKICKS_MODEL / SIDEKICKS_EFFORT (codex), SIDEKICKS_AGY_MODEL / SIDEKICKS_AGY_EFFORT (agy), else the CLI's own
+#   sidekicks.sh run       <name> write|read "<task>"   new session in the background; .sidekicks-runs/<name>/done appears when finished
+#       -w (write runs): work in a git worktree of its own, .sidekicks-runs/<name>/wt, removed again by land or clean
+#   sidekicks.sh resume    <name> write|read "<task>"   continue the same session with the same agent (context is kept)
+#   sidekicks.sh audit     <name> "<focus>"             read-only audit, structured findings (findings.schema.json)
+#   sidekicks.sh challenge <name> [--uncommitted|--commit SHA|--base BRANCH] ["<focus>"]   review that tries to refute a change
+#   sidekicks.sh review    <name> [--uncommitted|--commit SHA|--base BRANCH] ["<instructions>"]   plain code review
+#   sidekicks.sh wait      <name>                       block until the run finishes (start it as a background task to get notified)
+#   sidekicks.sh diff      <name>                       what a worktree run changed: a summary, and the patch in .sidekicks-runs/<name>/land.patch
+#   sidekicks.sh land      <name>                       apply a worktree run's changes to the project (uncommitted) and remove its worktree
+#   sidekicks.sh tail      <name> [lines]               the latest events of a run, and how long ago it last wrote
+#   sidekicks.sh status [<name>]                        running / finished / dead runs, with agent and time; details for one name
+#   sidekicks.sh cancel <name>                          stop a running job and the processes it started
+#   sidekicks.sh clean  <name>|--all                    delete the folder of a run that is not running (--all: every such run)
+# SIDEKICKS_SKIP_GIT_CHECK=1 lets Codex work in a folder that is not a git repository.
+# A task, focus or instruction given as @path is read from that file.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCHEMA="$HERE/findings.schema.json"
+ROOT="${SIDEKICKS_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"; cd "$ROOT"
+AGENT=""; MODEL=""; EFFORT=""; WORKTREE=""; RUNS="$ROOT/.sidekicks-runs"
+WORK="$ROOT"   # where the agent works: the project, or the run's own worktree
+usage() { sed -n 2,19p "$0" >&2; exit 2; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -a|--agent)  [ $# -ge 2 ] || usage; AGENT="$2"; shift 2;;
+    -m|--model)  [ $# -ge 2 ] || usage; MODEL="$2"; shift 2;;
+    -e|--effort) [ $# -ge 2 ] || usage; EFFORT="$2"; shift 2;;
+    -w|--worktree) WORKTREE=1; shift;;
+    *) break;;
+  esac
+done
+cmd="${1:-}"; shift || true
+# A resumed session stays with the agent that created it.
+if [ "$cmd" = resume ] && [ $# -ge 1 ] && [ -d "$RUNS/$1" ]; then
+  prev=$(cat "$RUNS/$1/agent" 2>/dev/null || echo codex)
+  [ -z "$AGENT" ] || [ "$AGENT" = "$prev" ] || { echo "run '$1' belongs to $prev; it cannot be resumed with $AGENT" >&2; exit 2; }
+  AGENT="$prev"
+fi
+AGENT="${AGENT:-${SIDEKICKS_AGENT:-codex}}"
+case "$AGENT" in
+  codex) MODEL="${MODEL:-${SIDEKICKS_MODEL:-}}"; EFFORT="${EFFORT:-${SIDEKICKS_EFFORT:-}}";;
+  agy)   MODEL="${MODEL:-${SIDEKICKS_AGY_MODEL:-}}"; EFFORT="${EFFORT:-${SIDEKICKS_AGY_EFFORT:-}}";;
+  *) echo "unknown agent '$AGENT' (codex or agy)" >&2; exit 2;;
+esac
+case "$cmd" in
+  run|resume|audit|challenge|review)
+    command -v "$AGENT" >/dev/null || { echo "'$AGENT' not found on PATH" >&2; exit 1; }
+    [ "$AGENT" != agy ] || command -v jq >/dev/null || { echo "the agy agent needs jq" >&2; exit 1; };;
+esac
+OPTS=(); RC=(); AG=()   # codex exec takes -m, codex review takes -c model=...
+[ -n "$MODEL" ] && { OPTS+=(-m "$MODEL"); RC+=(-c "model=\"$MODEL\""); AG+=(--model "$MODEL"); }
+[ -n "$EFFORT" ] && { OPTS+=(-c "model_reasoning_effort=\"$EFFORT\""); RC+=(-c "model_reasoning_effort=\"$EFFORT\""); AG+=(--effort "$EFFORT"); }
+LABEL="agent=$AGENT model=${MODEL:-default} effort=${EFFORT:-default}"
+sandbox() { case "$1" in write) echo workspace-write;; read) echo read-only;; *) echo "expected write|read, got '$1'" >&2; exit 2;; esac; }
+text() { case "$1" in @*) cat "${1#@}";; *) printf '%s' "$1";; esac; }   # literal text or @file
+stamp() { LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null; }   # start time: tells a process from a later one with the same id
+alive() { # $1=run dir
+  local p; [ -s "$1/pid" ] || return 1; p=$(cat "$1/pid")
+  kill -0 "$p" 2>/dev/null || return 1
+  [ ! -s "$1/pidstart" ] || [ "$(stamp "$p")" = "$(cat "$1/pidstart")" ]
+}
+PENDING=""   # run dir claimed but with no job yet; a failure there must not leave it looking busy
+LOCK=""      # name lock held by this call
+trap 'code=$?; if [ -n "$PENDING" ]; then echo "exit=$code error=not-started" >"$PENDING/done"; fi
+      if [ -n "$LOCK" ]; then rmdir "$LOCK" 2>/dev/null || true; fi' EXIT
+busy() { [ ! -s "$1/done" ] && alive "$1"; }   # $1=run dir
+valid() { case "$1" in ''|.*|*[!A-Za-z0-9._-]*) echo "invalid run name '$1' (letters, digits, . _ - only)" >&2; exit 2;; esac; }
+# One lock per name, outside the run directory: claiming, cancelling and deleting a run never overlap.
+lock() { # $1=name; fails when another call holds it
+  local l="$RUNS/.lock-$1"
+  mkdir "$l" 2>/dev/null || return 1
+  LOCK="$l"
+}
+unlock() { rmdir "$LOCK" 2>/dev/null || true; LOCK=""; }
+locked() { echo "run '$1' is being started, cancelled or cleaned by another call (if none is running, remove $RUNS/.lock-$1)" >&2; exit 1; }
+job_pid() { # $1=run dir; run inside the job's subshell. Both files appear whole, the id first.
+  local p; p=$(sh -c 'echo $PPID')
+  echo "$p" >"$1/pid.new" && mv -f "$1/pid.new" "$1/pid"
+  stamp "$p" >"$1/pidstart.new" || true; mv -f "$1/pidstart.new" "$1/pidstart"
+}
+rundir() { # validates the run name, claims its directory and sets D. Call it only once the inputs are known to be good.
+  valid "$1"
+  D="${RUNS:?}/$1"; mkdir -p "$D"; [ -f "$RUNS/.gitignore" ] || echo '*' >"$RUNS/.gitignore"   # keeps run output out of git
+  lock "$1" || locked "$1"
+  if busy "$D"; then echo "run '$1' is still running; wait for it or use another name" >&2; exit 1; fi
+  rm -f "${D:?}/done" "${D:?}/pid" "${D:?}/pidstart" "${D:?}/current"
+  if [ "$cmd" = resume ]; then   # read under the lock: a clean or another run may have come in between
+    [ -s "$D/session" ] && [ "$(cat "$D/agent" 2>/dev/null || echo codex)" = "$AGENT" ] || { echo "run '$1' changed while it was being resumed; see: sidekicks.sh status $1" >&2; exit 1; }
+    SID=$(cat "$D/session")
+  else rm -f "${D:?}/session"; fi   # a new session: the old one must not be resumed in its place
+  echo $$ >"$D/pid"
+  PENDING="$D"
+  date +%s >"$D/started"
+  unlock
+}
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }   # GNU, then BSD
+# A worktree run works in $D/wt, made from the commit in $D/base. It is removed when its changes are landed or
+# the run is cleaned, and at the end of a job that changed nothing, so no copies of the project pile up.
+wt_make() { # $1=run dir: makes or reuses its worktree and points WORK at it
+  local d="$1"
+  if [ ! -d "$d/wt" ]; then
+    git rev-parse -q --verify HEAD >/dev/null || { echo "a worktree needs a commit to start from" >&2; exit 1; }
+    git worktree add -q --detach "$d/wt" HEAD >&2 || { echo "could not create a worktree in $d/wt" >&2; exit 1; }
+    git rev-parse HEAD >"$d/base"
+  fi
+  WORK="$d/wt"
+}
+wt_remove() { # $1=run dir
+  [ -e "$1/wt" ] || return 0
+  git -C "$ROOT" worktree remove --force "$1/wt" >/dev/null 2>&1 || rm -rf "${1:?}/wt"
+  git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
+}
+wt_tidy() { # $1=run dir, at the end of a job: prints what became of the worktree for the done line
+  local wt="$1/wt"; [ -d "$wt" ] || return 0
+  if [ -z "$(git -C "$wt" status --porcelain 2>/dev/null)" ] && [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" = "$(cat "$1/base" 2>/dev/null)" ]; then
+    wt_remove "$1"; printf ' worktree=removed(no-changes)'
+  else printf ' worktree=%s' "$wt"; fi
+}
+wt_merge() { # $1=run dir: when the patch does not apply as is, a three-way merge with the project's current files
+  # (uncommitted and new ones included) against the worktree's base. Writes merge.patch and returns 1 on a conflict.
+  local d="$1" tmp ours theirs oc tc out tree id=(-c user.name=sidekicks -c user.email=sidekicks@localhost)
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/sidekicks-land.XXXXXX") || return 2
+  # Temporary indexes: neither the project's index nor the worktree's is touched.
+  ours=$(GIT_INDEX_FILE="$tmp/ours" sh -c 'git -C "$1" add -A && git -C "$1" write-tree' _ "$ROOT") &&
+  theirs=$(GIT_INDEX_FILE="$tmp/theirs" sh -c 'git -C "$1" add -A && git -C "$1" write-tree' _ "$d/wt") &&
+  oc=$(git "${id[@]}" commit-tree "$ours" -m project) && tc=$(git "${id[@]}" commit-tree "$theirs" -m "$(basename "$d")") || { rm -rf "$tmp"; return 2; }
+  rm -rf "$tmp"
+  local rc=0; out=$(git merge-tree --write-tree --name-only --merge-base="$(cat "$d/base")" "$oc" "$tc") || rc=$?
+  [ "$rc" -le 1 ] || return 2   # 1 is a conflict; anything else, git could not merge (older than 2.40?)
+  if [ "$rc" = 1 ]; then
+    # After the tree id come the conflicting paths, then a blank line and the messages.
+    printf '%s\n' "$out" | sed -n '2,/^$/p' | sed '/^$/d' | sort -u >"$d/conflicts"
+    return 1
+  fi
+  tree=$(printf '%s\n' "$out" | head -n 1)
+  git diff --binary "$ours" "$tree" >"$d/merge.patch"
+}
+wt_patch() { # $1=run dir: writes everything the worktree changed since its base, new files included, to land.patch
+  git -C "$1/wt" add -A && git -C "$1/wt" diff --cached --binary "$(cat "$1/base")" >"$1/land.patch"
+}
+span() { # $1=seconds
+  if [ "$1" -ge 3600 ]; then printf '%dh%02dm' $(($1/3600)) $(($1%3600/60))
+  elif [ "$1" -ge 60 ]; then printf '%dm%02ds' $(($1/60)) $(($1%60))
+  else printf '%ds' "$1"; fi
+}
+about() { # $1=run dir: agent, and how long the last run has taken or took
+  local a s end
+  a=$(cat "$1/agent" 2>/dev/null || echo codex); s=$(cat "$1/started" 2>/dev/null || true)
+  # Arithmetic below evaluates its input as an expression, so only a plain number gets there.
+  case "$s" in *[!0-9]*|?????????????*) s="";; esac
+  if [ -s "$1/done" ]; then end=$(mtime "$1/done"); elif alive "$1"; then end=$(date +%s); else end=""; fi
+  if [ -n "$s" ] && [ -n "$end" ]; then printf '%s, %s' "$a" "$(span $((end > 10#$s ? end - 10#$s : 0)))"; else printf '%s' "$a"; fi
+  [ ! -d "$1/wt" ] || printf ', worktree'
+}
+details() { # $1=run dir: model, session, and the end of the error log when the run did not succeed
+  local n model err
+  n=$(find "$1" -maxdepth 1 -name 'events*.jsonl' | wc -l | tr -d ' ')
+  if [ -f "$1/review.err" ] && [ "$1/review.err" -nt "$1/events$((n-1)).jsonl" ]; then model="$1/model-review"; err="$1/review.err"
+  else model="$1/model$((n-1))"; err="$1/err$((n-1)).log"; fi
+  [ ! -f "$model" ] || echo "  $(cat "$model")"
+  [ ! -s "$1/session" ] || echo "  session=$(cat "$1/session")"
+  [ ! -d "$1/wt" ] || echo "  worktree=$1/wt (not landed: see diff, land or clean)"
+  if ! busy "$1" && ! grep -q '^exit=0 ' "$1/done" 2>/dev/null && [ -s "$err" ]; then echo "  last lines of $err:"; tail -n 5 "$err" | sed 's/^/    /'; fi
+}
+ours() { [ ! -L "$1" ] && { [ -f "$1/agent" ] || [ -f "$1/done" ]; }; }   # $1=dir: made by this wrapper
+tree() { # $1=pid: it and every process below it
+  ps -A -o pid= -o ppid= | awk -v root="$1" '{kids[$2]=kids[$2] " " $1}
+    END { q=root; while ((n=split(q,a," ")) > 0) { q=""; for (i=1;i<=n;i++) { print a[i]; q=q kids[a[i]] } } }'
+}
+cancel() { # $1=run dir
+  local d="$1" name job pids found p i sid; name=$(basename "$d")
+  lock "$name" || locked "$name"
+  busy "$d" || { echo "run '$name' is not running" >&2; exit 1; }
+  job=$(cat "$d/pid")
+  # A process id can be reused after a crash or reboot: only the recorded job is stopped.
+  [ -s "$d/pidstart" ] || { echo "run '$name' has no recorded job identity; nothing was stopped (stop process $job by hand)" >&2; exit 1; }
+  # Freeze the whole tree before killing it: a frozen process starts nothing new and keeps its id.
+  # The job stays alive until the end, so an interrupted cancel can simply be repeated.
+  kill -STOP "$job" 2>/dev/null || true
+  pids="$job"
+  for i in 1 2 3 4 5; do
+    found=$(tree "$job" | tr '\n' ' ')
+    for p in $found; do kill -STOP "$p" 2>/dev/null || true; done
+    [ "$found" != "$pids " ] || break
+    pids="${found% }"
+  done
+  if [ -s "$d/done" ]; then   # it finished on its own just before
+    for p in $pids; do kill -CONT "$p" 2>/dev/null || true; done
+    unlock; echo "run '$name' finished before it could be cancelled: $(cat "$d/done")"; return 0
+  fi
+  for p in $pids; do [ "$p" = "$job" ] || kill -9 "$p" 2>/dev/null || true; done
+  kill -9 "$job" 2>/dev/null || true
+  sleep 0.3
+  for p in $pids; do
+    case "$(ps -o stat= -p "$p" 2>/dev/null)" in ''|*Z*) ;; *) echo "run '$name': process $p could not be stopped" >&2; exit 1;; esac
+  done
+  if [ -s "$d/current" ]; then   # only the events of the cancelled attempt
+    sid=$(grep -o '"thread_id":"[^"]*"' "$d/$(cat "$d/current")" 2>/dev/null | head -n 1 | cut -d'"' -f4 || true)
+    [ -z "$sid" ] || echo "$sid" >"$d/session"
+  fi
+  echo "exit=130 error=cancelled" >"$d/done"   # last: until here the name stays locked
+  unlock
+  echo "cancelled: $name"
+}
+launched() { # $1=dir: return only once the job has recorded its own pid
+  local i=0
+  while [ ! -s "$1/done" ] && [ ! -f "$1/pidstart" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done
+  PENDING=""
+}
+start() { # $1=dir, rest=codex command; runs it in the background and records the session id
+  local d="$1"; shift; local n; n=$(find "$d" -maxdepth 1 -name 'events*.jsonl' | wc -l | tr -d ' ')
+  local ev="$d/events$n.jsonl" out="$d/out$n.md"
+  echo "$LABEL" >"$d/model$n"; echo codex >"$d/agent"; echo "events$n.jsonl" >"$d/current"
+  # Double fork + nohup: the job survives the calling shell. stdin from /dev/null so Codex never waits for input.
+  ( ( set +e; cd "$WORK"; job_pid "$d"; nohup "$@" -o "$out" </dev/null >"$ev" 2>"$d/err$n.log"; code=$?
+      cd "$ROOT"; sid=$(grep -m1 -o '"thread_id":"[^"]*"' "$ev" | cut -d'"' -f4); [ -n "$sid" ] && echo "$sid" >"$d/session"
+      echo "exit=$code out=$out$(wt_tidy "$d")" >"$d/done" ) >/dev/null 2>&1 & )
+  launched "$d"
+  echo "started: $d ($LABEL, output $out)"
+}
+# agy exits 0 and reports SUCCESS even when a tool was denied or nothing was produced, so the result event is checked here.
+agy_job() { # $1=dir $2=n $3=1 if structured output is expected, rest=agy command; the prompt is in prompt<n>.jsonl
+  local d="$1" n="$2" structured="$3"; shift 3
+  local ev="$d/events$n.jsonl" out="$d/out$n.md" code res sid denied field='.response // empty'
+  [ "$structured" = 1 ] && field='.structured_output // empty'
+  cd "$WORK"; job_pid "$d"
+  nohup "$@" <"$d/prompt$n.jsonl" >"$ev" 2>"$d/err$n.log"; code=$?
+  cd "$ROOT"
+  res=$(jq -Rc 'fromjson? | select(.event=="result") | .result' "$ev" | tail -n 1)
+  printf '%s' "$res" | jq -r "$field" >"$out"
+  sid=$(printf '%s' "$res" | jq -r '.conversation_id // empty'); [ -n "$sid" ] && echo "$sid" >"$d/session"
+  denied=$(printf '%s' "$res" | jq -r '[.denied_actions[]?.display_name] | unique | join(",")')
+  if [ "$code" = 0 ] && { [ "$(printf '%s' "$res" | jq -r '.status // empty')" != SUCCESS ] || [ ! -s "$out" ]; }; then code=1; fi
+  echo "exit=$code out=$out${denied:+ denied=$denied}$(wt_tidy "$d")" >"$d/done"
+}
+agy_start() { # $1=dir $2=write|read $3=schema path or "" $4=prompt $5=session id or ""
+  local d="$1" n; n=$(find "$d" -maxdepth 1 -name 'events*.jsonl' | wc -l | tr -d ' ')
+  local deny='"command(*)","mcp(*)"' note="You cannot run shell commands; use your file reading and search tools. Do not try to build or test."
+  local a=(agy -p= --input-format stream-json --output-format stream-json --add-dir "$WORK" --settings "$d/settings$n.json")
+  if [ "$2" = write ]; then a+=(--mode accept-edits)
+  else deny="\"write_file(*)\",$deny"; note="$note This is a read-only task: do not create or change any file."; fi
+  # Deny rules are what enforce the mode: in print mode --add-dir allows writes, and command allow rules also pass chained commands.
+  echo "{\"permissions\":{\"deny\":[$deny]}}" >"$d/settings$n.json"
+  [ -n "$3" ] && a+=(--json-schema "$3")
+  [ -n "${5:-}" ] && a+=(--conversation "$5")
+  printf '%s\n\n%s' "$note" "$4" | jq -Rsc '{event:"user",message:{content:.}}' >"$d/prompt$n.jsonl"
+  echo "$LABEL" >"$d/model$n"; echo agy >"$d/agent"
+  local structured=0; [ -n "$3" ] && structured=1
+  ( ( set +e; agy_job "$d" "$n" "$structured" "${a[@]}" ${AG[@]+"${AG[@]}"} ) >/dev/null 2>&1 & )
+  launched "$d"
+  echo "started: $d ($LABEL, output $d/out$n.md)"
+}
+changes() { # agy cannot run git, so the change itself goes into the prompt
+  case "${1:-}" in
+    --commit) git show "$2";;
+    --base)   git diff "$2...HEAD";;
+    *)        git diff HEAD && printf '\ngit status (read untracked files yourself):\n' && git status --short --untracked-files=all;;
+  esac
+}
+target() { # turns the challenge target into the git command Codex should run itself
+  case "${1:-}" in
+    --commit) echo "the commit shown by \`git show $2\`";;
+    --base)   echo "the branch diff shown by \`git diff $2...HEAD\`";;
+    *)        echo "the uncommitted changes shown by \`git diff HEAD\` and \`git status\` (including untracked new files)";;
+  esac
+}
+parse_target() { # reads a leading target option into TGT (empty if none) and its length into USED
+  TGT=(); USED=0
+  case "${1:-}" in
+    --uncommitted) TGT=(--uncommitted); USED=1;;
+    --commit|--base)
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "$1 needs a value" >&2; exit 2; }
+      git rev-parse --verify --quiet "$2^{commit}" >/dev/null || { echo "$1: '$2' is not a commit in $ROOT" >&2; exit 2; }
+      TGT=("$1" "$2"); USED=2;;
+    --*) echo "unknown option '$1'" >&2; exit 2;;
+  esac
+}
+CHECK=(); [ "${SIDEKICKS_SKIP_GIT_CHECK:-}" = 1 ] && CHECK=(--skip-git-repo-check)
+structured() { # $1=dir $2=prompt: read-only run with findings.schema.json output
+  if [ "$AGENT" = agy ]; then agy_start "$1" read "$SCHEMA" "$2"
+  else start "$1" codex exec -C "$ROOT" ${CHECK[@]+"${CHECK[@]}"} ${OPTS[@]+"${OPTS[@]}"} -s read-only --json --output-schema "$SCHEMA" "$2"; fi
+}
+case "$cmd" in
+  run)    [ $# -ge 3 ] || usage; sb=$(sandbox "$2"); task=$(text "$3"); valid "$1"
+          [ -z "$WORKTREE" ] || [ "$2" = write ] || { echo "-w is for write runs" >&2; exit 2; }
+          [ ! -d "$RUNS/$1/wt" ] || busy "$RUNS/$1" || { echo "run '$1' has a worktree that was not landed; land or clean it first, or resume it" >&2; exit 1; }
+          rundir "$1"; d="$D"; rm -f "$d/base"; [ -z "$WORKTREE" ] || wt_make "$d"
+          if [ "$AGENT" = agy ]; then agy_start "$d" "$2" "" "$task"
+          else start "$d" codex exec -C "$WORK" ${CHECK[@]+"${CHECK[@]}"} ${OPTS[@]+"${OPTS[@]}"} -s "$sb" --json "$task"; fi;;
+  resume) [ $# -ge 3 ] || usage; sb=$(sandbox "$2"); task=$(text "$3")
+          [ -s "$RUNS/$1/session" ] || { echo "no session recorded for '$1' (still running, or it never started; see: sidekicks.sh status $1)" >&2; exit 1; }
+          rundir "$1"; d="$D"; sid="$SID"
+          # A worktree run goes on in its worktree; one removed for having no changes is made again from HEAD.
+          if [ -s "$d/base" ]; then wt_make "$d"; fi
+          if [ "$AGENT" = agy ]; then agy_start "$d" "$2" "" "$task" "$sid"
+          else start "$d" codex exec resume "$sid" ${CHECK[@]+"${CHECK[@]}"} ${OPTS[@]+"${OPTS[@]}"} -c "sandbox_mode=\"$sb\"" --json "$task"; fi;;
+  audit)  [ $# -ge 2 ] || usage; focus=$(text "$2"); rundir "$1"; d="$D"
+          prompt="Code review (read-only). $focus
+Report each finding with a concrete scenario and file:line. Mark anything you are not sure of as confidence=possible."
+          structured "$d" "$prompt";;
+  challenge)
+          [ $# -ge 1 ] || usage; name="$1"; shift; parse_target "$@"; tgt=$(target ${TGT[@]+"${TGT[@]}"}); diff=""
+          if [ "$AGENT" = agy ]; then diff=$(changes ${TGT[@]+"${TGT[@]}"}); tgt="the change included at the end of this message"; fi
+          shift "$USED"; focus=""; [ $# -ge 1 ] && focus=$(text "$1")
+          prompt="Adversarial code review (read-only). Under review: $tgt. Read the surrounding code where needed.
+The goal is not to approve the change but to try to show it is wrong: broken invariants, missing guards, unhandled error paths,
+and assumptions that stop holding under retries, concurrent operations, partially completed operations and bad input.
+Question the chosen approach itself too: was there a simpler or safer way?
+${focus:+Priority focus: $focus. Weight this, but still report any other significant problem you can defend.}
+Report only findings that matter; no style, naming or unsupported suspicion. Prefer one strong finding over several weak ones.
+In each finding's scenario field give, in order: what breaks, why this code path is reachable, the likely impact, and a concrete change that reduces the risk.
+Do not invent files, lines or behavior; mark a finding that rests on inference as confidence=possible. If the change is sound, say so
+plainly in summary and leave findings empty. Write summary as a short ship / do-not-ship assessment."
+          rundir "$name"; structured "$D" "$prompt${diff:+
+
+Change under review:
+$diff}";;
+  review) [ $# -ge 1 ] || usage; name="$1"; shift; parse_target "$@"; shift "$USED"
+          extra=""; [ $# -ge 1 ] && extra=$(text "$1")
+          if [ "$AGENT" = agy ]; then
+            diff=$(changes ${TGT[@]+"${TGT[@]}"}); rundir "$name"
+            agy_start "$D" read "" "Code review of the change below. Read the surrounding code where needed. List real problems, most severe first, each with file:line and a concrete scenario. $extra
+
+$diff"
+            exit 0
+          fi
+          # codex review takes a target option or instructions, never both: with instructions the target goes into the text.
+          if [ -n "$extra" ]; then args=("$extra
+
+Review $(target ${TGT[@]+"${TGT[@]}"}).")
+          elif [ ${#TGT[@]} -gt 0 ]; then args=("${TGT[@]}")
+          else args=(--uncommitted); fi
+          rundir "$name"; d="$D"; echo "$LABEL" >"$d/model-review"; echo codex >"$d/agent"
+          ( ( set +e; job_pid "$d"; nohup codex review ${RC[@]+"${RC[@]}"} "${args[@]}" </dev/null >"$d/review.md" 2>"$d/review.err"; echo "exit=$? out=$d/review.md" >"$d/done" ) >/dev/null 2>&1 & )
+          launched "$d"
+          echo "started: $d ($LABEL, output $d/review.md)";;
+  wait)   [ $# -ge 1 ] || usage; d="$RUNS/$1"; [ -d "$d" ] || { echo "no run named '$1'" >&2; exit 1; }
+          gone=0
+          while [ ! -s "$d/done" ]; do
+            if ! alive "$d"; then
+              gone=$((gone+1)); sleep 1
+              # While the name is locked a cancel may still be about to write done.
+              if [ ! -s "$d/done" ] && { [ ! -d "$RUNS/.lock-$1" ] || [ $gone -ge 5 ]; }; then echo "$1: the job process ended without writing done; see $d" >&2; exit 1; fi
+            fi
+            sleep 3
+          done
+          echo "$1 finished: $(cat "$d/done")";;
+  diff|land)
+          [ $# -ge 1 ] || usage; valid "$1"; d="$RUNS/$1"; [ -d "$d" ] || { echo "no run named '$1'" >&2; exit 1; }
+          [ -d "$d/wt" ] && [ -s "$d/base" ] || { echo "run '$1' has no worktree (run it with -w; a landed or empty one is already removed)" >&2; exit 1; }
+          lock "$1" || locked "$1"
+          ! busy "$d" || { echo "run '$1' is still running" >&2; exit 1; }
+          wt_patch "$d" || { echo "could not read the changes in $d/wt" >&2; exit 1; }
+          if [ "$cmd" = diff ]; then
+            if [ -s "$d/land.patch" ]; then git apply --stat "$d/land.patch"; echo "patch: $d/land.patch"; else echo "no changes"; fi
+            unlock; exit 0
+          fi
+          if [ -s "$d/land.patch" ]; then
+            # git apply changes nothing unless every part applies; if it does not, the changes are merged three-way.
+            if ! git -C "$ROOT" apply --whitespace=nowarn "$d/land.patch" 2>/dev/null; then
+              rm -f "$d/conflicts"; code=0; wt_merge "$d" || code=$?
+              if [ "$code" = 1 ]; then
+                echo "the changes conflict with the project in: $(tr '\n' ' ' <"$d/conflicts")" >&2
+                echo "nothing was changed. Worktree kept: $d/wt, patch: $d/land.patch" >&2; exit 1
+              fi
+              [ "$code" = 0 ] && git -C "$ROOT" apply --whitespace=nowarn "$d/merge.patch" ||
+                { echo "the changes could not be merged into $ROOT; nothing was changed. Worktree kept: $d/wt, patch: $d/land.patch" >&2; exit 1; }
+              echo "merged with the project's own changes"
+            fi
+            git -C "$ROOT" apply --stat "$d/land.patch"
+          fi
+          wt_remove "$d"; rm -f "$d/base"; unlock
+          echo "landed: $1 (changes are uncommitted in $ROOT; worktree removed)";;
+  tail)   [ $# -ge 1 ] || usage; valid "$1"; d="$RUNS/$1"; [ -d "$d" ] || { echo "no run named '$1'" >&2; exit 1; }
+          lines="${2:-15}"; case "$lines" in ''|*[!0-9]*) echo "lines must be a number" >&2; exit 2;; esac
+          f=$(ls -t "$d"/events*.jsonl "$d"/review.md 2>/dev/null | head -n 1 || true)
+          [ -n "$f" ] || { echo "run '$1' has written no events yet" >&2; exit 1; }
+          if [ -s "$d/done" ]; then echo "state: $(cat "$d/done")"; elif alive "$d"; then echo "state: running"; else echo "state: dead"; fi
+          echo "last write to $(basename "$f"): $(span $(( $(date +%s) - $(mtime "$f") )) ) ago"
+          tail -n "$lines" "$f" | cut -c1-300;;
+  status) found=0
+          for d in "$RUNS"/${1:-*}/; do
+            d="${d%/}"; [ -d "$d" ] || continue
+            found=1
+            if [ -s "$d/done" ]; then state=$(cat "$d/done")
+            elif alive "$d"; then state=running
+            elif [ -s "$d/done" ]; then state=$(cat "$d/done")   # it finished between the two checks
+            else state="dead (ended without a result; see $d)"; fi
+            printf '%-28s %s  [%s]\n' "$(basename "$d")" "$state" "$(about "$d")"
+            [ $# -eq 0 ] || details "$d"
+          done
+          [ $# -eq 0 ] || [ "$found" = 1 ] || { echo "no run named '$1'" >&2; exit 1; };;
+  cancel) [ $# -ge 1 ] || usage; valid "$1"; [ -d "$RUNS/$1" ] || { echo "no run named '$1'" >&2; exit 1; }
+          cancel "$RUNS/$1";;
+  clean)  [ $# -ge 1 ] || usage
+          # Deleting through a link would reach outside the project.
+          [ ! -L "$RUNS" ] || { echo "$RUNS is a link; delete runs there by hand" >&2; exit 1; }
+          if [ "$1" = --all ]; then
+            for d in "$RUNS"/*/; do
+              d="${d%/}"; [ -d "$d" ] || continue; n=$(basename "$d")
+              if ! ours "$d"; then echo "kept (not a run folder): $n"
+              elif ! lock "$n"; then echo "kept (in use): $n"
+              else
+                if busy "$d"; then echo "kept (running): $n"; else wt_remove "$d"; rm -rf "${RUNS:?}/${n:?}"; echo "removed: $n"; fi
+                unlock
+              fi
+            done
+          else
+            valid "$1"; d="$RUNS/$1"; [ -d "$d" ] || { echo "no run named '$1'" >&2; exit 1; }
+            ours "$d" || { echo "$d is not a run folder; left alone" >&2; exit 1; }
+            lock "$1" || locked "$1"
+            ! busy "$d" || { echo "run '$1' is still running; cancel it first" >&2; exit 1; }
+            wt_remove "$d"; rm -rf "${RUNS:?}/${1:?}"; unlock; echo "removed: $1"
+          fi;;
+  *) usage;;
+esac

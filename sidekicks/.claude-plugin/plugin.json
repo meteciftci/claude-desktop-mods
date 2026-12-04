@@ -1,0 +1,25 @@
+{
+  "name": "sidekicks",
+  "displayName": "Sidekicks",
+  "version": "0.7.0",
+  "description": "Use the OpenAI Codex CLI (or the Google Antigravity CLI) as a background sidekick from Claude Code: delegate coding tasks to named parallel sessions, resume them with context, and get independent audit and adversarial reviews as structured findings.",
+  "author": {
+    "name": "meteciftci",
+    "url": "https://github.com/meteciftci"
+  },
+  "license": "MIT",
+  "keywords": [
+    "codex",
+    "codex-cli",
+    "antigravity",
+    "agy",
+    "delegation",
+    "code-review",
+    "adversarial-review",
+    "multi-agent",
+    "second-opinion",
+    "git-worktree"
+  ],
+  "homepage": "https://github.com/meteciftci/claude-desktop-mods/tree/main/sidekicks",
+  "repository": "https://github.com/meteciftci/claude-desktop-mods"
+}

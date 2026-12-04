@@ -1,0 +1,160 @@
+# sidekicks
+
+Use the OpenAI Codex CLI as a background sidekick from Claude Code. Claude stays the lead agent: it plans, splits the work, builds and verifies. Codex writes code and reviews changes in the background, in as many named sessions as you need. The Google Antigravity CLI (`agy`) can be used the same way.
+
+[Türkçe](README.tr.md)
+
+## Why
+
+- **Separate limits.** The two tools have their own usage limits; when one runs low, work continues on the other.
+- **A different model is a different pair of eyes.** A review by another model catches mistakes that a model reviewing its own work misses.
+- **Parallel work.** Codex writes code in the background while Claude builds, tests and checks the result.
+
+The rule the plugin teaches Claude: whoever does the work does not verify it. Claude builds and tests Codex's output itself, and tries to refute review findings before acting on them.
+
+## Requirements
+
+- [Codex CLI](https://github.com/openai/codex) installed and signed in: `brew install --cask codex` (macOS) or `npm install -g @openai/codex`, then `codex login`.
+- Optional: the Antigravity CLI (`agy`), installed and signed in. On macOS, Linux and WSL it also needs `jq`.
+- macOS, Linux or WSL: bash and git. Landing a worktree run onto files you changed meanwhile needs git 2.40 or newer.
+- Native Windows: Git for Windows, and PowerShell 7 or the built-in Windows PowerShell 5.1.
+
+Run `/sidekicks:setup` after installing to check all of this.
+
+## Install
+
+sidekicks lives in the `sidekicks/` folder of [meteciftci/claude-desktop-mods](https://github.com/meteciftci/claude-desktop-mods), whose plugin marketplace is named `desktop-mods`.
+
+**1. Install the Codex CLI** (skip if `codex --version` already works):
+
+```bash
+brew install --cask codex        # macOS; elsewhere: npm install -g @openai/codex
+codex login
+```
+
+`codex login` opens the browser to sign in; `codex login status` confirms it. For Antigravity: `brew install --cask antigravity-cli` and `brew install jq`, then run `agy` once to sign in. Step-by-step setup and troubleshooting are in the [repository README](../README.md#setup-from-scratch).
+
+**2. Add the plugin** from your terminal:
+
+```
+claude plugin marketplace add meteciftci/claude-desktop-mods
+claude plugin install sidekicks@desktop-mods
+```
+
+**3. Check the setup.** Start a new Claude Code session (or run `/reload-plugins`) in your project and run:
+
+```
+/sidekicks:setup
+```
+
+It verifies the Codex install (and `agy`, if present) and offers to add a section to the project's `CLAUDE.md` so Claude uses Codex without being asked each time.
+
+### Update and remove
+
+```
+claude plugin marketplace update desktop-mods
+claude plugin update sidekicks@desktop-mods
+claude plugin uninstall sidekicks@desktop-mods
+```
+
+## Commands
+
+You can type these, or just ask ("have Codex implement the parser while you write the tests", "get a second opinion on this diff") and Claude picks the right one.
+
+| Command | What it does |
+| - | - |
+| `/sidekicks:run [name] [write\|read] <task>` | Starts a new Codex session in the background |
+| `/sidekicks:resume <name> <follow-up>` | Continues that session; Codex keeps its context |
+| `/sidekicks:audit [name] <focus>` | Read-only audit with a free focus, structured findings |
+| `/sidekicks:challenge [name] [--uncommitted \| --commit SHA \| --base BRANCH] [focus]` | Adversarial review that tries to prove one change wrong |
+| `/sidekicks:review [name] [target] [instructions]` | Codex's built-in `codex review`; with no target, the uncommitted changes |
+| `/sidekicks:status [name]` | Shows running and finished runs, with agent and time; details for one name |
+| `/sidekicks:cancel <name>` | Stops a running job and the processes it started |
+| `/sidekicks:land <name>` | Applies a worktree run's changes to the project and removes its worktree |
+| `/sidekicks:setup` | Checks the Codex install; offers a `CLAUDE.md` section |
+
+### You do not have to use the commands
+
+The slash commands are shortcuts. In a normal conversation, sentences like "give this task to Codex", "use Codex as a subagent for the backend" or "ask Codex for a second opinion on this change" are enough, in any language: Claude loads the matching skill and runs the wrapper itself. Only `/sidekicks:setup` has to be typed as a command.
+
+By default Claude reaches for Codex when you mention it. If you want Claude to hand work to Codex on its own in every session of a project, without being asked each time, the project's `CLAUDE.md` needs the "Lead agent notes" section. `/sidekicks:setup` offers to add it for you.
+
+## How it works
+
+The plugin ships a small wrapper, `scripts/sidekicks.sh` (bash) and `scripts/sidekicks.ps1` (PowerShell 7 or 5.1), around `codex exec`, `codex exec resume`, `codex review` and `agy` print mode. Each run has a name and its own directory, `.sidekicks-runs/<name>/`, at the project root:
+
+| File | Content |
+| - | - |
+| `out<n>.md` | Codex's final report (JSON for `audit` and `challenge`) |
+| `events<n>.jsonl` | Codex's event stream |
+| `err<n>.log` | stderr |
+| `session` | Codex session id, used by `resume` |
+| `model<n>` | Model and effort used |
+| `agent` | `codex` or `agy`, used by `resume` |
+| `done` | Written when the run finishes, with the exit code |
+
+Runs are detached, so they survive the shell that started them. Claude is told to start `wait <name>` as a background task after each run, so Claude Code notifies it when the run finishes. Also, the reports stay on disk: Claude reads only what it needs instead of having the whole output pushed into the conversation. `.sidekicks-runs/` ignores itself in git.
+
+`audit` and `challenge` return findings in a fixed JSON shape (`scripts/findings.schema.json`): severity P1 to P3, title, file, line, scenario and confidence.
+
+### Antigravity (agy)
+
+Codex is the default. Ask for it ("give this to Antigravity", "get a Gemini review"), pass `-a agy` (`-Agent agy` on Windows), or set `SIDEKICKS_AGENT=agy`. Commands, run directories and the findings format are the same; `resume` stays with the agent that created the run. The limits differ:
+
+- agy gets **no shell and no MCP tools**. `write` runs can only read and edit files; `audit`, `challenge`, `review` and `read` runs cannot write files either. The wrapper enforces this with deny rules in a settings file passed for that run only; your own agy settings are not changed. It never uses `--dangerously-skip-permissions`.
+- Because agy cannot run git, the wrapper puts the diff into the prompt for `challenge` and `review`.
+- `review` uses a prompt written by the wrapper, and its result is in `out<n>.md`.
+- agy exits 0 even when a tool was denied. The wrapper reports a missing result as a failure and lists refused tools as `denied=` in `done`.
+
+Tested with agy 1.5.20 and 1.5.21 and the bash wrapper, including a worktree run landed into a project with its own uncommitted changes. The PowerShell agy path has only been run against the test stand-ins.
+
+### Model and effort
+
+By default Codex uses the model from its own configuration. Override per call with `-m <model> -e low|medium|high|xhigh` (`-Model` / `-Effort` on Windows), or set `SIDEKICKS_MODEL` / `SIDEKICKS_EFFORT` in the environment. For agy the variables are `SIDEKICKS_AGY_MODEL` / `SIDEKICKS_AGY_EFFORT`, and model ids come from `agy models`. Claude is told to use the strongest model for large tasks and adversarial reviews, and a smaller one for short follow-ups.
+
+A second `run` or `resume` under a name that is still running is refused. `status` shows `running`, `dead` (the job ended without a result) or the exit code, with the agent and the time taken.
+
+### Worktrees
+
+`run -w <name> write "<task>"` (`-Worktree` on Windows) gives a `write` run a git worktree of its own at `.sidekicks-runs/<name>/wt`, made from the current commit. The agent edits there, so several write runs never touch each other's files or yours. `resume` goes on in the same worktree. Uncommitted changes in your project are not in the worktree.
+
+Worktrees do not pile up. Every way out removes the worktree and its git record:
+
+- `land <name>` applies everything the run changed, new files included, to your project as uncommitted changes and removes the worktree. Where you changed the same files meanwhile, it merges three-way (`git merge-tree`, git 2.40 or newer) without touching your index. Only a real conflict (both sides changed the same lines) stops it: then nothing is changed, the conflicting files are named, and the worktree and `land.patch` are kept.
+- A run that changed nothing removes its worktree when it ends (`done` says `worktree=removed(no-changes)`).
+- `clean <name>` and `clean --all` remove the worktree with the run folder.
+
+`diff <name>` shows what a worktree run changed and writes the patch to `land.patch`, without landing it. `status` marks runs whose worktree has not been landed yet.
+
+`tail <name> [lines]` shows a run's latest events and how long ago it last wrote, to tell a slow run from a stuck one.
+
+`cancel <name>` stops a running job; a `write` run may leave files half changed, so look at `git diff`. On Windows a cancelled run usually cannot be resumed. `clean <name>` or `clean --all` deletes the folders of runs that are not running, reports and session ids included.
+
+With the [ai-limits](../ai-limits/) plugin from the same repository, running jobs also show above the Claude Code prompt, and you get a notification when one finishes, fails or is cancelled.
+
+Codex only works inside a git repository (or a folder it trusts). To let it work elsewhere, set `SIDEKICKS_SKIP_GIT_CHECK=1`; without git there is no history to undo a `write` run.
+
+## Tests
+
+`bash tests/run.sh` runs both wrappers (`sidekicks.ps1` when `pwsh` is installed) against stand-ins for `codex` and `agy`, so it needs no account. GitHub Actions runs it on Ubuntu and macOS for every push. The worktree flow (run, resume, diff, land, clean) was also run for real with Codex CLI 0.173 and agy 1.5.21.
+
+## What the plugin runs and sends
+
+- The plugin has no hooks, no MCP server and no network code of its own. It only runs when Claude calls the wrapper script.
+- The wrapper runs your locally installed `codex` command in your project directory. Codex sends your task text and the code it reads to OpenAI under your own Codex account, as it does when you run it yourself.
+- With `-a agy`, your task text and the code it reads go to Google under your own Antigravity account instead (and to the provider of the model you pick, as agy handles it).
+- Codex `write` runs use Codex's `workspace-write` sandbox and can edit files in the project. `audit`, `challenge` and `read` runs use the `read-only` sandbox.
+- The only files the plugin writes are under `.sidekicks-runs/` in your project.
+
+## Compared with the official Codex plugin
+
+OpenAI publishes its own Codex plugin for Claude Code, [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc), which is maintained by OpenAI and offers more polished job control. sidekicks is a lighter alternative built for a lead agent that hands out several jobs at once: every run has a name and can be resumed on its own, results stay in files, and findings follow a schema you can edit. The `challenge` command was inspired by that plugin's adversarial review. The two can be installed side by side.
+
+## Limitations
+
+- Codex CLI flags change between versions. The wrapper was written against `codex exec --json -o --output-schema` and `codex exec resume`; `/sidekicks:setup` checks that your version has them.
+- Codex can exit with code 0 when its credits or limit ran out. Claude is told to check the error log and `git status`.
+
+## License
+
+MIT. sidekicks is an independent project and is not affiliated with or endorsed by OpenAI or Anthropic. Codex is a product of OpenAI.

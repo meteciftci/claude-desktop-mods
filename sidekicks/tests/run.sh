@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# Tests both wrappers against stand-ins for codex and agy: no account, network or credits.
+#   bash tests/run.sh          sidekicks.sh, and sidekicks.ps1 too when pwsh is installed
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCRIPTS="$HERE/../scripts"
+PWSH="$(command -v pwsh || true)"
+T="$(mktemp -d "${TMPDIR:-/tmp}/sidekicks-test.XXXXXX")" || exit 1
+mkdir -p "$T/bin"
+
+cat >"$T/bin/codex" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$@" "cwd=$PWD" >>"$SIDEKICKS_LOG"
+[ "$1" = exec ] && [ -n "$STUB_WRITE" ] && echo changed >"$STUB_WRITE"
+[ "$1" = exec ] && [ -z "$STUB_QUIET" ] && echo '{"type":"thread.started","thread_id":"T1"}'
+sleep "${STUB_SLEEP:-0}"
+[ "$1" = review ] && echo "review text"
+while [ $# -gt 0 ]; do [ "$1" = -o ] && echo report >"$2"; shift; done
+EOF
+cat >"$T/bin/agy" <<'EOF'
+#!/bin/sh
+cat >>"$SIDEKICKS_LOG"; echo "cwd=$PWD" >>"$SIDEKICKS_LOG"
+[ -n "$STUB_WRITE" ] && echo changed >"$STUB_WRITE"
+echo '{"event":"result","result":{"status":"SUCCESS","response":"agy report","conversation_id":"A1"}}'
+EOF
+chmod +x "$T/bin/codex" "$T/bin/agy"
+export PATH="$T/bin:$PATH" SIDEKICKS_LOG="$T/log"
+unset STUB_QUIET SIDEKICKS_AGENT SIDEKICKS_MODEL SIDEKICKS_EFFORT SIDEKICKS_AGY_MODEL SIDEKICKS_AGY_EFFORT SIDEKICKS_ROOT SIDEKICKS_SKIP_GIT_CHECK
+
+FAIL=0
+check() { # $1=description, rest=command that must succeed
+  local what="$1"; shift
+  if "$@" >/dev/null 2>&1; then echo "  ok    $what"; else echo "  FAIL  $what"; FAIL=1; fi
+}
+logged() { grep -qx -- "$1" "$SIDEKICKS_LOG"; }
+has() { case "$1" in *"$2"*) true;; *) false;; esac; }
+fails() { ! "$@"; }
+
+suite() { # $1=sh|ps
+  local kind="$1"
+  X() { if [ "$kind" = sh ]; then bash "$SCRIPTS/sidekicks.sh" "$@"; else "$PWSH" -NoProfile -File "$SCRIPTS/sidekicks.ps1" "$@"; fi; }
+  XA() { if [ "$kind" = sh ]; then X -a agy "$@"; else X "$@" -Agent agy; fi; }
+  XW() { if [ "$kind" = sh ]; then X -w "$@"; else X "$@" -Worktree; fi; }
+  worktrees() { git worktree list | wc -l | tr -d ' '; }
+  local P="$T/proj-$kind" out
+  mkdir -p "$P"; cd "$P" || exit 1
+  git init -q; git -c user.name=t -c user.email=t@t commit -q --allow-empty -m first
+  : >"$SIDEKICKS_LOG"
+
+  check "run finishes and records the session" eval 'X run a read task && X wait a && grep -q T1 .sidekicks-runs/a/session'
+  check "resume uses the recorded session" eval ': >"$SIDEKICKS_LOG"; X resume a read more && X wait a && logged T1'
+
+  : >"$SIDEKICKS_LOG"; X review r1 >/dev/null 2>&1; X wait r1 >/dev/null 2>&1
+  check "review without a target reviews uncommitted changes" logged --uncommitted
+  : >"$SIDEKICKS_LOG"; X review r2 --uncommitted "look at retries" >/dev/null 2>&1; X wait r2 >/dev/null 2>&1
+  check "review with instructions passes them" grep -q "look at retries" "$SIDEKICKS_LOG"
+  check "review with instructions passes no target flag" fails logged --uncommitted
+  check "review with instructions names the target" grep -q "uncommitted changes" "$SIDEKICKS_LOG"
+  : >"$SIDEKICKS_LOG"; X review r3 --commit HEAD >/dev/null 2>&1; X wait r3 >/dev/null 2>&1
+  check "review passes a commit target" logged --commit
+
+  STUB_SLEEP=6 X run busy read first >/dev/null 2>&1
+  check "a second run under a busy name is refused" fails X run busy read second
+  out="$(X status busy 2>&1)"
+  check "the busy run still shows running" has "$out" running
+  check "and it finishes normally" X wait busy
+
+  check "a missing @file fails" fails X challenge f1 @missing.txt
+  check "a target without a value fails" fails X challenge f2 --commit
+  check "an unknown commit fails (codex)" fails X challenge f3 --commit deadbeef
+  check "an unknown commit fails (agy)" fails XA challenge f4 --commit deadbeef
+  out="$(X status 2>&1)"
+  check "rejected runs are not left running" fails eval 'printf %s "$out" | grep -E "^f[0-9] +running"'
+
+  STUB_SLEEP=30 X run killed read task >/dev/null 2>&1
+  local job; job="$(cat .sidekicks-runs/killed/pid)"
+  local kids; kids="$(pgrep -P "$job")"
+  # shellcheck disable=SC2086
+  kill -9 "$job" $kids 2>/dev/null; sleep 1
+  out="$(X status killed 2>&1)"
+  check "a killed run shows dead" has "$out" dead
+  check "waiting on a killed run fails" fails X wait killed
+  check "its name can be used again" eval 'X run killed read again && X wait killed'
+
+  STUB_SLEEP=30 X run stop read task >/dev/null 2>&1; sleep 1
+  local sleeper; sleeper="$(pgrep -f "$T/bin/codex" | tr '\n' ' ')"
+  out="$(X status stop 2>&1)"
+  check "status shows the agent and the time" eval 'printf %s "$out" | grep -qE "running +\[codex, [0-9]+s\]"'
+  check "status of one run shows the model" has "$out" "model=default"
+  check "a running run cannot be cleaned" fails X clean stop
+  check "clean --all keeps a running run" eval 'X clean --all && test -d .sidekicks-runs/stop && test ! -d .sidekicks-runs/a'
+  check "cancel stops a running run" X cancel stop
+  sleep 1
+  check "the cancelled agent process is gone" eval 'test -n "$sleeper" && ! kill -0 $sleeper'
+  out="$(X status stop 2>&1)"
+  check "a cancelled run says so" has "$out" cancelled
+  check "cancelling it again fails" fails X cancel stop
+  check "clean removes a finished run" eval 'X clean stop && test ! -d .sidekicks-runs/stop'
+  check "clean refuses a path" fails X clean ../x
+  check "status of an unknown name fails" fails X status nosuch
+
+  # hostile or foreign content in the run store
+  # shellcheck disable=SC2016
+  mkdir -p .sidekicks-runs/evil && echo codex >.sidekicks-runs/evil/agent && echo 'x[$(touch pwned)]' >.sidekicks-runs/evil/started && echo 'exit=0 out=x' >.sidekicks-runs/evil/done
+  X status >/dev/null 2>&1
+  check "a hostile start time is not evaluated" test ! -e pwned
+  mkdir -p .sidekicks-runs/mine && echo keep >.sidekicks-runs/mine/file
+  X clean --all >/dev/null 2>&1
+  check "clean --all leaves a folder it did not make" test -f .sidekicks-runs/mine/file
+  check "clean refuses a folder it did not make" fails X clean mine
+  mkdir -p "$T/outside-$kind/victim" && echo 'exit=0' >"$T/outside-$kind/victim/done"
+  mv .sidekicks-runs "$T/store-$kind" && ln -s "$T/outside-$kind" .sidekicks-runs
+  check "clean refuses a linked run store" fails X clean --all
+  check "and nothing behind the link is deleted" test -f "$T/outside-$kind/victim/done"
+  rm .sidekicks-runs && mv "$T/store-$kind" .sidekicks-runs
+
+  sleep 60 & local other=$!
+  mkdir -p .sidekicks-runs/stale && echo codex >.sidekicks-runs/stale/agent && echo "$other" >.sidekicks-runs/stale/pid
+  check "cancel refuses a process that is not the job" fails X cancel stale
+  check "and leaves it running" kill -0 "$other"
+  kill "$other"; wait "$other" 2>/dev/null
+
+  X run old read task >/dev/null 2>&1; X wait old >/dev/null 2>&1
+  STUB_SLEEP=30 STUB_QUIET=1 X run old read again >/dev/null 2>&1; sleep 1; X cancel old >/dev/null 2>&1
+  check "a cancelled new run does not keep the older session" test ! -e .sidekicks-runs/old/session
+  sleep 60 & other=$!
+  mkdir -p .sidekicks-runs/reused && echo codex >.sidekicks-runs/reused/agent && echo "$other" >.sidekicks-runs/reused/pid
+  echo "some other start" >.sidekicks-runs/reused/pidstart; echo 1 >.sidekicks-runs/reused/pidticks
+  out="$(X status reused 2>&1)"
+  check "a reused process id does not look like the run" has "$out" dead
+  check "so its folder can be cleaned" X clean reused
+  check "without touching that process" kill -0 "$other"
+  kill "$other"; wait "$other" 2>/dev/null
+  mkdir .sidekicks-runs/.lock-held
+  check "a held name cannot be started" fails X run held read task
+  rmdir .sidekicks-runs/.lock-held
+
+  check "no name lock is left behind" eval '! ls -d .sidekicks-runs/.lock-* 2>/dev/null'
+
+  check "agy run finishes" eval 'XA run g read task && X wait g && grep -q "agy report" .sidekicks-runs/g/out0.md'
+
+  # worktree runs
+  : >"$SIDEKICKS_LOG"; STUB_WRITE=new.txt XW run w1 write task >/dev/null 2>&1; X wait w1 >/dev/null 2>&1
+  check "a worktree run works in its worktree" eval 'test -f .sidekicks-runs/w1/wt/new.txt && test ! -e new.txt'
+  check "the agent is started there" grep -q "cwd=.*/.sidekicks-runs/w1/wt" "$SIDEKICKS_LOG"
+  check "a worktree run with changes keeps its worktree" eval 'grep -q "worktree=.*w1/wt" .sidekicks-runs/w1/done'
+  out="$(X status w1 2>&1)"
+  check "status shows the worktree" has "$out" "not landed"
+  out="$(X diff w1 2>&1)"
+  check "diff lists the changed file" has "$out" new.txt
+  check "a new run cannot replace a worktree that was not landed" fails X run w1 write other
+  : >"$SIDEKICKS_LOG"; STUB_WRITE=more.txt X resume w1 write more >/dev/null 2>&1; X wait w1 >/dev/null 2>&1
+  check "resume goes on in the worktree" eval 'test -f .sidekicks-runs/w1/wt/more.txt && test -f .sidekicks-runs/w1/wt/new.txt'
+  check "land applies the changes to the project" eval 'X land w1 && test -f new.txt && test -f more.txt'
+  check "and removes the worktree" eval 'test ! -e .sidekicks-runs/w1/wt && test "$(worktrees)" = 1'
+  check "landing again fails" fails X land w1
+  XW run w2 write task >/dev/null 2>&1; X wait w2 >/dev/null 2>&1
+  check "a worktree run without changes removes its worktree" eval 'test ! -e .sidekicks-runs/w2/wt && grep -q "worktree=removed" .sidekicks-runs/w2/done && test "$(worktrees)" = 1'
+  STUB_WRITE=gone.txt XW run w3 write task >/dev/null 2>&1; X wait w3 >/dev/null 2>&1
+  check "clean removes a worktree that was not landed" eval 'X clean w3 && test ! -e .sidekicks-runs/w3 && test "$(worktrees)" = 1'
+  STUB_WRITE=clash.txt XW run w4 write task >/dev/null 2>&1; X wait w4 >/dev/null 2>&1
+  echo mine >clash.txt
+  check "land refuses changes that do not apply" fails X land w4
+  check "and changes nothing" eval 'test "$(cat clash.txt)" = mine && test -f .sidekicks-runs/w4/wt/clash.txt'
+  rm clash.txt; X clean w4 >/dev/null 2>&1
+  printf '1\n2\n3\n4\n5\n6\n7\n8\n' >lines.txt; git add lines.txt; git -c user.name=t -c user.email=t@t commit -qm lines
+  STUB_WRITE=x XW run w6 write task >/dev/null 2>&1; X wait w6 >/dev/null 2>&1
+  sed 's/^6$/six/' lines.txt >.sidekicks-runs/w6/wt/l && mv .sidekicks-runs/w6/wt/l .sidekicks-runs/w6/wt/lines.txt
+  sed 's/^4$/four/' lines.txt >l && mv l lines.txt
+  check "land merges changes near the project's own" eval 'X land w6 && grep -qx four lines.txt && grep -qx six lines.txt'
+  check "and leaves the project's index alone" eval 'test -z "$(git diff --cached --name-only)"'
+  STUB_WRITE=x XW run w7 write task >/dev/null 2>&1; X wait w7 >/dev/null 2>&1
+  sed 's/^2$/two-agent/' lines.txt >.sidekicks-runs/w7/wt/l && mv .sidekicks-runs/w7/wt/l .sidekicks-runs/w7/wt/lines.txt
+  sed 's/^2$/two-mine/' lines.txt >l && mv l lines.txt
+  out="$(X land w7 2>&1)"
+  check "a real conflict is refused and named" has "$out" lines.txt
+  check "and changes nothing" eval 'grep -qx two-mine lines.txt && test -d .sidekicks-runs/w7/wt'
+  X clean w7 >/dev/null 2>&1; git checkout -q -- lines.txt; rm -f x
+  if [ "$kind" = sh ]; then X -a agy -w run gw write task >/dev/null 2>&1; else X run gw write task -Agent agy -Worktree >/dev/null 2>&1; fi
+  X wait gw >/dev/null 2>&1
+  check "an agy worktree run is started there" grep -q "cwd=.*/.sidekicks-runs/gw/wt" "$SIDEKICKS_LOG"
+  check "-w is refused for read runs" fails XW run w5 read task
+  out="$(X tail w2 2>&1)"
+  check "tail shows the latest events" has "$out" thread_id
+  check "and how long ago the run wrote" has "$out" "ago"
+  check "every worktree is gone after clean --all" eval 'X clean --all >/dev/null && test "$(worktrees)" = 1'
+
+  : >"$SIDEKICKS_LOG"; SIDEKICKS_SKIP_GIT_CHECK=1 X run s read task >/dev/null 2>&1; X wait s >/dev/null 2>&1
+  check "SIDEKICKS_SKIP_GIT_CHECK passes the flag" logged --skip-git-repo-check
+  : >"$SIDEKICKS_LOG"; X run s2 read task >/dev/null 2>&1; X wait s2 >/dev/null 2>&1
+  check "without it the flag is absent" fails logged --skip-git-repo-check
+}
+
+echo "sidekicks.sh"; suite sh
+if [ -n "$PWSH" ]; then echo "sidekicks.ps1"; suite ps; else echo "sidekicks.ps1 skipped: pwsh not found"; fi
+if [ "$FAIL" = 0 ]; then rm -rf "${T:?}"; else echo "work folder kept: $T"; fi
+exit $FAIL
