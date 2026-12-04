@@ -1,0 +1,19 @@
+{
+  "name": "desktop-mods",
+  "owner": {
+    "name": "Mete"
+  },
+  "description": "Claude Code eklentileri: AI limit şeridi ve Codex/Antigravity yardımcı ajanları",
+  "plugins": [
+    {
+      "name": "ai-limits",
+      "source": "./ai-limits",
+      "description": "Claude, Codex ve Gemini'nin 5 saatlik ve haftalık limitlerini mesaj kutusunun üstünde gösterir"
+    },
+    {
+      "name": "sidekicks",
+      "source": "./sidekicks",
+      "description": "Use the OpenAI Codex CLI or the Google Antigravity CLI as a background sidekick from Claude Code: delegate, resume, audit and challenge."
+    }
+  ]
+}
