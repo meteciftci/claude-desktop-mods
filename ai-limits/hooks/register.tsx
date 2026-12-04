@@ -390,38 +390,44 @@ export const register: Register = on => {
       )
     }
 
-    return (
-      <Box flexDirection="row" justifyContent="space-between" alignItems="flex-start">
-        <Box flexDirection="column">
-          {shown.map(([id, name]) => (
-            <Box columnGap={2} alignItems="center">
-              <Box width={8}>
-                <Text bold>{name}</Text>
-              </Box>
-              {cell('5 saat', data[id].short)}
-              {cell('Hafta', data[id].week)}
-            </Box>
-          ))}
-          {running.length > 0 && (
-            <Box columnGap={2} alignItems="center">
-              <Box width={8}>
-                <Text bold>Ajanlar</Text>
-              </Box>
-              {running.slice(0, RUNS_SHOWN).map(run => (
-                <Text>
-                  {run.name}
-                  <Text dimColor>
-                    {' '}
-                    {AGENTS[run.agent] ?? run.agent}
-                    {run.seconds === undefined ? '' : `, ${span(run.seconds)}`}
-                  </Text>
-                </Text>
-              ))}
-              {running.length > RUNS_SHOWN && <Text dimColor>+{running.length - RUNS_SHOWN}</Text>}
-            </Box>
-          )}
-        </Box>
+    // The refresh button closes the first row, so it stays at the top right however the band is laid out.
+    const refresh = (
+      <Box key="refresh-slot" flexGrow={1} justifyContent="flex-end">
         <Button key="refresh" label={busy ? '…' : '↻'} plain dimColor onPress={() => (busy ? undefined : refreshNow($))} />
+      </Box>
+    )
+
+    return (
+      <Box flexDirection="column">
+        {shown.map(([id, name], index) => (
+          <Box key={id} columnGap={2} alignItems="center">
+            <Box width={8}>
+              <Text bold>{name}</Text>
+            </Box>
+            {cell('5 saat', data[id].short)}
+            {cell('Hafta', data[id].week)}
+            {index === 0 && refresh}
+          </Box>
+        ))}
+        {running.length > 0 && (
+          <Box columnGap={2} alignItems="center">
+            <Box width={8}>
+              <Text bold>Ajanlar</Text>
+            </Box>
+            {running.slice(0, RUNS_SHOWN).map(run => (
+              <Text>
+                {run.name}
+                <Text dimColor>
+                  {' '}
+                  {AGENTS[run.agent] ?? run.agent}
+                  {run.seconds === undefined ? '' : `, ${span(run.seconds)}`}
+                </Text>
+              </Text>
+            ))}
+            {running.length > RUNS_SHOWN && <Text dimColor>+{running.length - RUNS_SHOWN}</Text>}
+            {!shown.length && refresh}
+          </Box>
+        )}
       </Box>
     )
   })

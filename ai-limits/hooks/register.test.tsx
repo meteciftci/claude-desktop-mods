@@ -116,6 +116,13 @@ test('the band shows what is left of the six quotas, and warns once about a low 
 
   // The refresh button reads every tool again at once.
   expect((await band.find({ type: 'Button', key: 'refresh' }))?.props.label).toBe('↻')
+  // It closes the first row (Claude), at its right end, not a row of its own.
+  const first = await band.find({ type: 'Box', key: 'claude' })
+  const last = (first?.children ?? []).at(-1) as { props?: Record<string, unknown>; children?: { type?: string }[] }
+  expect(last.props).toMatchObject({ flexGrow: 1, justifyContent: 'flex-end' })
+  expect(last.children?.map(child => child.type)).toEqual(['Button'])
+  const codexRow = await band.find({ type: 'Box', key: 'codex' })
+  expect(JSON.stringify(codexRow?.children)).not.toContain('Button')
   codexUsed = 50
   await band.press({ key: 'refresh' })
   expect(await band.find({ type: 'Text', text: /^%50$/ })).toBeDefined()
