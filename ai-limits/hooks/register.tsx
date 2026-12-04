@@ -1,11 +1,18 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Limits, Quota, Run, Win } from '../types'
+import type { Ended, Limits, Quota, Run, Win } from '../types'
 
 const EVERY_MS = 5 * 60 * 1000
 const RUNS_EVERY_MS = 10 * 1000
 const RUNS_SHOWN = 3
+// Cards of ended runs kept until closed; the oldest are dropped past this.
+const ENDED_KEPT = 5
+const TONES = {
+  done: { color: '#2fa84f', mark: '✓', words: 'bitti', sound: 'sounds/done.wav' },
+  failed: { color: '#d64545', mark: '✕', words: 'hatayla bitti', sound: 'sounds/failed.wav' },
+  cancelled: { color: '#8a8a8a', mark: '■', words: 'iptal edildi', sound: undefined },
+} as const
 // Below this share left, a quota is reported once per window.
 const LOW = 10
 const AGENTS: Record<string, string> = { codex: 'Codex', agy: 'Antigravity' }
@@ -25,6 +32,8 @@ const isHidden = atom({ plugin: 'ai-limits', key: 'isHidden' } as const, false)
 const isRefreshing = atom({ plugin: 'ai-limits', key: 'isRefreshing' } as const, false)
 const none: Run[] = []
 const runs = atom({ plugin: 'ai-limits', key: 'runs' } as const, none)
+const nothing: Ended[] = []
+const ended = atom({ plugin: 'ai-limits', key: 'ended' } as const, nothing)
 
 // The desktop app starts without the login shell's PATH, so the CLIs installed
 // through Homebrew, npm or a version manager are looked up there too.
@@ -204,7 +213,8 @@ export function parseRuns(output: string, now: number): { running: Run[]; finish
   const finished: Finished[] = []
   for (const line of output.split('\n')) {
     const [kind, name = '', agent = '', rest = ''] = line.split('|')
-    if (!name) continue
+    // Only names the wrapper allows: a name goes into a prompt when its card is opened.
+    if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name)) continue
     if (kind === 'R') {
       running.push({
         name,
@@ -219,14 +229,16 @@ export function parseRuns(output: string, now: number): { running: Run[]; finish
   return { running, finished }
 }
 
-// What the person is told when a run they saw running ends.
-export function ending(run: Finished) {
-  const agent = AGENTS[run.agent] ?? run.agent
+// What the card of a run that ended says.
+export function ending(run: Finished, seconds: number | undefined): Ended {
   const code = /exit=(\d+)/.exec(run.result)?.[1]
-  if (code === '0') return `${run.name} bitti (${agent}).`
-  if (code === '130') return `${run.name} iptal edildi (${agent}).`
+  const tone = code === '0' ? 'done' : code === '130' ? 'cancelled' : 'failed'
+  const parts = [AGENTS[run.agent] ?? run.agent]
+  if (seconds !== undefined) parts.push(span(seconds))
+  if (tone === 'failed') parts.push(`exit=${code ?? '?'}`)
+  if (/ worktree=(?!removed)/.test(run.result)) parts.push('worktree projeye alınmayı bekliyor')
 
-  return `${run.name} hatayla bitti (${agent}, exit=${code ?? '?'}).`
+  return { name: run.name, tone, title: `Sidekicks · ${run.name} ${TONES[tone].words}`, detail: parts.join(' · ') }
 }
 
 export function span(seconds: number) {
@@ -247,18 +259,53 @@ export function until(resetsAt: string, now: number) {
   return `${Math.floor(hours / 24)}g ${hours % 24}sa`
 }
 
-// Names that were running at the last reading; unknown until the first one.
-let seen: Set<string> | undefined
+// The runs that were running at the last reading; unknown until the first one.
+let seen: Map<string, { seconds?: number; at: number }> | undefined
+
+// A card above the band, a sound, and a system notification for who is away.
+async function announce($: EngineInterface, list: Ended[]) {
+  await update($, ended, old => [...old.filter(card => !list.some(one => one.name === card.name)), ...list].slice(-ENDED_KEPT))
+  const loudest = list.find(card => card.tone === 'failed') ?? list.find(card => card.tone === 'done')
+  const sound = loudest && TONES[loudest.tone].sound
+  // Not awaited: the reading does not wait for the clip, and a host with no player stays silent.
+  if (sound) void $.audio.play({ asset: sound }).catch(() => undefined)
+  for (const card of list) {
+    try {
+      await $.ui.notify(card.detail, { title: card.title })
+    } catch {
+      // The card is there either way.
+    }
+  }
+}
+
+async function close($: EngineInterface, name: string) {
+  await update($, ended, old => old.filter(card => card.name !== name))
+}
+
+async function open($: EngineInterface, card: Ended) {
+  await close($, card.name)
+  await $.prompt.submit({
+    text: `Sidekicks "${card.name}" işi: ${TONES[card.tone].words}. sidekicks:status becerisiyle bu işin sonucunu oku ve bana Türkçe özetle.`,
+  })
+}
 
 async function readRuns($: EngineInterface) {
-  const { running, finished } = parseRuns(await shell($, RUNS_SCRIPT, 5000), await $.clock.now())
+  const now = await $.clock.now()
+  const { running, finished } = parseRuns(await shell($, RUNS_SCRIPT, 5000), now)
   await update($, runs, () => running)
+  // A run that started again no longer has an ending to show.
+  await update($, ended, old => old.filter(card => !running.some(run => run.name === card.name)))
   const before = seen
-  seen = new Set(running.map(run => run.name))
+  seen = new Map(running.map(run => [run.name, { seconds: run.seconds, at: now }]))
   if (!before) return
-  for (const run of finished) {
-    if (before.has(run.name)) await tell($, ending(run), 'Sidekicks')
-  }
+  const list = finished.flatMap(run => {
+    const last = before.get(run.name)
+    if (!last) return []
+    const seconds = last.seconds === undefined ? undefined : last.seconds + Math.round((now - last.at) / 1000)
+
+    return [ending(run, seconds)]
+  })
+  if (list.length) await announce($, list)
 }
 
 // The choice is kept across sessions; each reading picks it up.
@@ -370,11 +417,15 @@ export const register: Register = on => {
     const data = await read($, limits)
     const shown = TOOLS.filter(([id]) => data[id].short || data[id].week)
     const running = await read($, runs)
-    if (e.props.hasSurvey || (!shown.length && !running.length) || (await read($, isHidden))) return next(e)
+    const cards = await read($, ended)
+    // A card of an ended run shows even where the band itself is hidden.
+    const hasBand = (shown.length > 0 || running.length > 0) && !(await read($, isHidden))
+    if (e.props.hasSurvey || (!hasBand && !cards.length)) return next(e)
     const now = await $.clock.now()
     const busy = await read($, isRefreshing)
     const ui = $.ui.resolve(e)
     const { Box, Text, Button } = ui
+    const card = cards[0]
 
     const cell = (label: string, w: Win | undefined) => {
       const left = w ? remaining(w, now) : 0
@@ -391,38 +442,58 @@ export const register: Register = on => {
     }
 
     return (
-      <Box flexDirection="column" width="100%" paddingRight={4}>
-        {shown.map(([id, name]) => (
-          <Box key={id} columnGap={2} alignItems="center">
-            <Box width={8}>
-              <Text bold>{name}</Text>
-            </Box>
-            {cell('5 saat', data[id].short)}
-            {cell('Hafta', data[id].week)}
-          </Box>
-        ))}
-        {running.length > 0 && (
-          <Box columnGap={2} alignItems="center">
-            <Box width={8}>
-              <Text bold>Ajanlar</Text>
-            </Box>
-            {running.slice(0, RUNS_SHOWN).map(run => (
-              <Text>
-                {run.name}
-                <Text dimColor>
-                  {' '}
-                  {AGENTS[run.agent] ?? run.agent}
-                  {run.seconds === undefined ? '' : `, ${span(run.seconds)}`}
-                </Text>
+      <Box flexDirection="column" width="100%">
+        {card && (
+          <Box key="ended" flexDirection="column" borderStyle="round" borderColor={TONES[card.tone].color} paddingX={1}>
+            <Box columnGap={1}>
+              <Text bold color={TONES[card.tone].color}>
+                {TONES[card.tone].mark}
               </Text>
-            ))}
-            {running.length > RUNS_SHOWN && <Text dimColor>+{running.length - RUNS_SHOWN}</Text>}
+              <Text bold>{card.title}</Text>
+            </Box>
+            <Text dimColor>{card.detail}</Text>
+            <Box columnGap={1}>
+              <Button key="open" label="Sonucu incele" variant="primary" onPress={() => open($, card)} />
+              <Button key="close" label="Kapat" onPress={() => close($, card.name)} />
+              {cards.length > 1 && <Text dimColor>+{cards.length - 1} iş daha</Text>}
+            </Box>
           </Box>
         )}
-        {/* Out of the flow, so it sits at the top right without changing any row's size. */}
-        <Box key="refresh-slot" position="absolute" top={0} right={0}>
-          <Button key="refresh" label={busy ? '…' : '↻'} plain dimColor onPress={() => (busy ? undefined : refreshNow($))} />
-        </Box>
+        {hasBand && (
+          <Box flexDirection="column" width="100%" paddingRight={4}>
+            {shown.map(([id, name]) => (
+              <Box key={id} columnGap={2} alignItems="center">
+                <Box width={8}>
+                  <Text bold>{name}</Text>
+                </Box>
+                {cell('5 saat', data[id].short)}
+                {cell('Hafta', data[id].week)}
+              </Box>
+            ))}
+            {running.length > 0 && (
+              <Box columnGap={2} alignItems="center">
+                <Box width={8}>
+                  <Text bold>Ajanlar</Text>
+                </Box>
+                {running.slice(0, RUNS_SHOWN).map(run => (
+                  <Text>
+                    {run.name}
+                    <Text dimColor>
+                      {' '}
+                      {AGENTS[run.agent] ?? run.agent}
+                      {run.seconds === undefined ? '' : `, ${span(run.seconds)}`}
+                    </Text>
+                  </Text>
+                ))}
+                {running.length > RUNS_SHOWN && <Text dimColor>+{running.length - RUNS_SHOWN}</Text>}
+              </Box>
+            )}
+            {/* Out of the flow, so it sits at the top right without changing any row's size. */}
+            <Box key="refresh-slot" position="absolute" top={0} right={0}>
+              <Button key="refresh" label={busy ? '…' : '↻'} plain dimColor onPress={() => (busy ? undefined : refreshNow($))} />
+            </Box>
+          </Box>
+        )}
       </Box>
     )
   })

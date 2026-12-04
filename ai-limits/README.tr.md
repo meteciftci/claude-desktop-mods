@@ -22,9 +22,9 @@ Limitler 5 dakikada bir okunur; Claude limiti ayrıca Claude Code her kullanım 
 ## Bildirimler
 
 - **Azalan limit:** bir dönemin %10'undan azı kaldığında, o dönem için bir kez, yenilenmeye kalan süreyle birlikte bildirim gelir. Dönem yenilenene kadar tekrarlanmaz.
-- **Biten iş:** şeridin çalışırken gördüğü bir sidekicks işi sona erince, bittiğini, hata ile bittiğini (çıkış koduyla) ya da iptal edildiğini bildirir.
+- **Biten iş:** şeridin çalışırken gördüğü bir sidekicks işi sona erince şeridin üstünde `Sidekicks · <ad>` başlıklı bir kart çıkar: bittiyse yeşil, hata ile bittiyse kırmızı (çıkış koduyla), iptal edildiyse gri. Kartta ajan, işin ne kadar sürdüğü ve projeye alınmayı bekleyen bir worktree olup olmadığı yazar. **Sonucu incele** Claude'dan sonucu okuyup özetlemesini ister; **Kapat** kartı kapatır. Biten ya da hata veren iş için kısa bir ses çalar (macOS; diğer sistemlerde sessizdir), istemci destekliyorsa sistem bildirimi de gönderilir. `/limitler` ile şerit gizliyken de kart görünür.
 
-Bildirimler Claude Code'un bildirim kanalından (masaüstü uygulamasının ya da terminalinizin) gider; kanal yoksa kısa bir uyarı (toast) olarak görünür.
+Azalan limit uyarısı Claude Code'un bildirim kanalından (masaüstü uygulamasının ya da terminalinizin) gider; kanal yoksa kısa bir uyarı (toast) olarak görünür.
 
 ## Değerler nereden gelir
 

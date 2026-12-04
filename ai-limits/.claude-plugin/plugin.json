@@ -1,6 +1,6 @@
 {
   "name": "ai-limits",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Claude, Codex ve Gemini'nin 5 saatlik ve haftalık limitlerini mesaj kutusunun üstünde gösterir",
   "types": "./types/index.d.ts",
   "author": {

@@ -22,9 +22,9 @@ Limits are read every 5 minutes, and the Claude limit also every time Claude Cod
 ## Notifications
 
 - **Low limit:** when less than 10% of a window is left, you get one notification for that window, with the time until it resets. It is not repeated until the window resets.
-- **Job finished:** when a sidekicks job that the band saw running ends, you get a notification saying whether it finished, failed (with its exit code) or was cancelled.
+- **Job finished:** when a sidekicks job that the band saw running ends, a card headed `Sidekicks · <name>` appears above the band, green when it finished, red when it failed (with its exit code), grey when it was cancelled. It shows the agent, how long the job ran, and whether a worktree is still waiting to be landed. **Sonucu incele** (look at the result) asks Claude to read and summarize it; **Kapat** closes the card. A short chime plays for a finished or failed job (macOS; other systems stay silent), and a system notification is sent where the client supports one. The card shows even while the band is hidden with `/limitler`.
 
-Notifications go through Claude Code's notification channel (the desktop app's, or your terminal's); where there is none, they appear as a toast.
+The low-limit notice goes through Claude Code's notification channel (the desktop app's, or your terminal's); where there is none, it appears as a toast.
 
 ## Where the numbers come from
 
