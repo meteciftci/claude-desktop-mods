@@ -125,6 +125,8 @@ test('the band shows what is left of the six quotas, and warns once about a low 
   }
   expect(shapes[1]).toEqual(shapes[0])
   expect(shapes[2]).toEqual(shapes[0])
+  // A one-digit percent takes the same room as a longer one, so reset times line up.
+  expect((await band.find({ type: 'Box', key: 'left' }))?.props).toMatchObject({ width: 5, flexShrink: 0 })
   codexUsed = 50
   await band.press({ key: 'refresh' })
   expect(await band.find({ type: 'Text', text: /^%50$/ })).toBeDefined()

@@ -355,7 +355,12 @@ export const register: Register = on => {
         <Box width={40} columnGap={1} alignItems="center">
           <Text dimColor>{label}</Text>
           {w ? meter(ui, left) : <Text dimColor>veri yok</Text>}
-          {w && <Text color={shade(left)}>%{left}</Text>}
+          {/* As wide as "%100" whatever the number, so the reset times line up. */}
+          {w && (
+            <Box key="left" width={5} flexShrink={0}>
+              <Text color={shade(left)}>%{left}</Text>
+            </Box>
+          )}
           {wait && <Text dimColor>{wait}</Text>}
         </Box>
       )
