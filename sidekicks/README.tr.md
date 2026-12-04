@@ -130,7 +130,11 @@ Worktree'ler birikmez. Hangi yoldan çıkılırsa çıkılsın worktree ve git k
 
 `cancel <ad>` çalışan bir işi durdurur; `write` işi dosyaları yarım bırakabilir, `git diff` ile bakın. Windows'ta iptal edilen iş genellikle `resume` ile sürdürülemez. `clean <ad>` ya da `clean --all`, çalışmayan işlerin klasörlerini raporlar ve oturum kimlikleriyle birlikte siler.
 
-Aynı depodaki [ai-limits](../ai-limits/) eklentisi kuruluysa çalışan işler Claude Code'da mesaj kutusunun üstünde de görünür; bir iş bittiğinde, hata ile bittiğinde ya da iptal edildiğinde bildirim gelir.
+### Bildirimler
+
+Açık projedeki bir iş sona erince sağ üstte `sidekicks` başlıklı bir bildirim 15 saniye görünür: işin adı ve bittiği, hata ile bittiği (çıkış koduyla) ya da iptal edildiği, ajan, ne kadar sürdüğü ve projeye alınmayı bekleyen bir worktree olup olmadığı. Biten ya da hata veren iş için kısa bir ses de çalar (macOS); istemci destekliyorsa `Sidekicks · <ad>` başlıklı bir sistem bildirimi gönderilir. İşlere 10 saniyede bir bakılır; bu arada başlayıp biten bir iş için bildirim çıkmaz. Hooks modülü çalıştıran bir Claude Code ile macOS ya da Linux gerekir.
+
+Aynı depodaki [ai-limits](../ai-limits/) eklentisi kuruluysa çalışan işler mesaj kutusunun üstünde de görünür.
 
 Codex yalnızca bir git deposunda (ya da güvendiği bir klasörde) çalışır. Başka yerde çalışması için `SIDEKICKS_SKIP_GIT_CHECK=1` tanımlayın; git yoksa bir `write` işini geri alacak geçmiş de yoktur.
 
@@ -140,7 +144,7 @@ Codex yalnızca bir git deposunda (ya da güvendiği bir klasörde) çalışır.
 
 ## Eklenti ne çalıştırır, ne gönderir
 
-- Eklentinin hook'u, MCP sunucusu ve kendine ait ağ kodu yoktur. Yalnızca Claude sarmalayıcı betiği çağırdığında çalışır.
+- Eklentinin MCP sunucusu ya da kendine ait ağ kodu yoktur. Tek hooks modülü, biten işleri duyurmak için `.sidekicks-runs/` klasörünü 10 saniyede bir küçük bir `/bin/sh` betiğiyle okur; geri kalan her şey yalnızca Claude betiği çağırdığında çalışır.
 - Betik, bilgisayarınızda kurulu `codex` komutunu proje klasörünüzde çalıştırır. Codex, görev metnini ve okuduğu kodu kendi Codex hesabınız üzerinden OpenAI'a gönderir; kendiniz çalıştırdığınızda olduğu gibi.
 - `-a agy` ile görev metni ve okunan kod, bunun yerine kendi Antigravity hesabınız üzerinden Google'a gider (seçtiğiniz modelin sağlayıcısına da, agy bunu nasıl yönetiyorsa öyle).
 - Codex'te `write` işleri Codex'in `workspace-write` kum havuzunu kullanır ve projedeki dosyaları değiştirebilir. `audit`, `challenge` ve `read` işleri `read-only` kum havuzunu kullanır.

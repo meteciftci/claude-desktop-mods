@@ -13,10 +13,10 @@
 
 | Eklenti | Ne yapar |
 | - | - |
-| [ai-limits](ai-limits/) | Claude, Codex ve Gemini'nin 5 saatlik ve haftalık limitlerinden kalanı Claude Code'da mesaj kutusunun üstünde bir şerit olarak gösterir; değerleri doğrudan her aracın kendi CLI'ından okur. Çalışan sidekicks işlerini listeler, bir iş bitince ya da bir limit azalınca bildirim gönderir. |
-| [sidekicks](sidekicks/) | Codex CLI'ı ya da Antigravity CLI'ı (`agy`) arka planda yardımcı ajan olarak çalıştırır: adlandırılmış paralel oturumlara iş verin, bağlamı koruyarak sürdürün, bağımsız denetimleri ve çürütme incelemelerini yapılandırılmış bulgular olarak alın. Yazma işleri kendi git worktree'lerinde çalışabilir; iş projeye alınınca worktree silinir. |
+| [ai-limits](ai-limits/) | Claude, Codex ve Gemini'nin 5 saatlik ve haftalık limitlerinden kalanı Claude Code'da mesaj kutusunun üstünde bir şerit olarak gösterir; değerleri doğrudan her aracın kendi CLI'ından okur. Çalışan sidekicks işlerini listeler, bir limit azalınca bildirim gönderir. |
+| [sidekicks](sidekicks/) | Codex CLI'ı ya da Antigravity CLI'ı (`agy`) arka planda yardımcı ajan olarak çalıştırır: adlandırılmış paralel oturumlara iş verin, bağlamı koruyarak sürdürün, bağımsız denetimleri ve çürütme incelemelerini yapılandırılmış bulgular olarak alın. Yazma işleri kendi git worktree'lerinde çalışabilir; iş projeye alınınca worktree silinir. Bir iş bitince bildirim ve kısa bir sesle haber verir. |
 
-İkisi ayrı ayrı çalışır, birlikte daha kullanışlıdır: ikisi de kuruluysa şerit hangi sidekicks işinin çalıştığını gösterir ve bitince haber verir; sıradaki işi vermeden önce hangi aracın limitinin yettiğini bir bakışta görürsünüz.
+İkisi ayrı ayrı çalışır, birlikte daha kullanışlıdır: ikisi de kuruluysa şerit hangi sidekicks işinin çalıştığını gösterir; sıradaki işi vermeden önce hangi aracın limitinin yettiğini bir bakışta görürsünüz.
 
 ## Sıfırdan kurulum
 
@@ -139,7 +139,7 @@ claude plugin marketplace remove desktop-mods
 ```
 .claude-plugin/marketplace.json   eklenti kaynağı: iki eklentiyi listeler
 ai-limits/                        limit şeridi (TypeScript ile yazılmış bir Claude Code hooks modülü)
-sidekicks/                        yardımcı ajan eklentisi (skill'ler + bash ve PowerShell betikleri)
+sidekicks/                        yardımcı ajan eklentisi (skill'ler, bash ve PowerShell betikleri, biten iş bildirimi)
 .github/workflows/test.yml        her push'ta çalışan testler
 ```
 
@@ -151,6 +151,7 @@ Ayrıntılar her eklentinin kendi README dosyasında: [ai-limits](ai-limits/READ
 bash sidekicks/tests/run.sh        # iki betik de, sahte codex ve agy ile
 claude plugin test ai-limits       # şerit, benzetilmiş bir Claude Code motoruna karşı
 claude plugin validate ai-limits
+claude plugin test sidekicks       # biten iş bildirimi
 ```
 
 Hiçbiri hesap gerektirmez, kota harcamaz. GitHub Actions her push'ta bunları Ubuntu ve macOS üzerinde çalıştırır.

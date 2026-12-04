@@ -16,7 +16,7 @@ jobs:
       # Both wrappers run against stand-ins for codex and agy; pwsh is on the hosted runners.
       - run: bash sidekicks/tests/run.sh
 
-  ai-limits:
+  mods:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -26,3 +26,5 @@ jobs:
       - run: npm install -g @anthropic-ai/claude-code
       - run: claude plugin validate ai-limits
       - run: claude plugin test ai-limits
+      - run: claude plugin validate sidekicks
+      - run: claude plugin test sidekicks

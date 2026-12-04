@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { ending, parseGemini, parseRuns, until } from './register'
+import { barSvg, parseGemini, parseRuns, until } from './register'
 
 const HOUR = 3600 * 1000
 // The test runner has timers; the hooks module's own environment does not.
@@ -48,24 +48,10 @@ const AGY = JSON.stringify({
 let codexUsed = 45
 const codex = () => CODEX.replace('"usedPercent":45', `"usedPercent":${codexUsed}`)
 const RUNS = 'R|parser|codex|1\nR|bakis|agy|\nR|uc|codex|\nR|dort|codex|\nD|eski|codex|exit=0 out=x\n'
-const RUNS_LATER = 'R|bakis|agy|\nD|parser|codex|exit=0 out=x\nD|uc|codex|exit=130 error=cancelled\nD|dort|codex|exit=1 out=x\nD|eski|codex|exit=0 out=x\n'
 
 test('the band shows what is left of the six quotas, and warns once about a low one', async ($, on) => {
   const stored = new Map<string, unknown>()
   const told: string[] = []
-  const played: string[] = []
-  const sent: string[] = []
-  let runs = RUNS
-  on('audio.play', (_, e) => {
-    played.push(JSON.stringify(e))
-
-    return { value: undefined }
-  })
-  on('prompt.submit', (_, e) => {
-    sent.push(e.text)
-
-    return { text: e.text }
-  })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'limitler' } }))
   on('ui.render', ($, e) => {
@@ -98,7 +84,7 @@ test('the band shows what is left of the six quotas, and warns once about a low 
   })
   on('process.run', (_, e) => {
     const script = e.argv[2] ?? ''
-    const stdout = script.includes('.sidekicks-runs') ? runs : script.includes('app-server') ? codex() : script.includes('/usage') ? AGY : ''
+    const stdout = script.includes('.sidekicks-runs') ? RUNS : script.includes('app-server') ? codex() : script.includes('/usage') ? AGY : ''
 
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -152,26 +138,6 @@ test('the band shows what is left of the six quotas, and warns once about a low 
   await settle()
   expect(await band.find({ type: 'Text', text: /^Claude$/ })).toBeDefined()
   expect(told.filter(text => text.startsWith('Codex:'))).toHaveLength(1)
-  // Runs seen running end: a card each, headed Sidekicks, one sound, and the buttons act.
-  expect(await band.find({ type: 'Box', key: 'ended' })).toBeUndefined()
-  runs = RUNS_LATER
-  await band.press({ key: 'refresh' })
-  await settle()
-  expect(await band.find({ type: 'Text', text: /^Sidekicks · parser bitti$/ })).toBeDefined()
-  expect(await band.find({ type: 'Text', text: /\+2 iş daha/ })).toBeDefined()
-  expect(played).toHaveLength(1)
-  expect(played[0]).toContain('failed.wav')
-  expect(told.some(text => text.startsWith('Codex'))).toBe(true)
-  await band.press({ key: 'close' })
-  expect(await band.find({ type: 'Text', text: /^Sidekicks · uc iptal edildi$/ })).toBeDefined()
-  await band.press({ key: 'open' })
-  await settle()
-  expect(sent.join()).toContain('"uc"')
-  expect(await band.find({ type: 'Text', text: /^Sidekicks · dort hatayla bitti$/ })).toBeDefined()
-  // The card stays when the band is hidden.
-  await $.command.run(LIMITLER)
-  expect(await band.find({ type: 'Text', text: /^Claude$/ })).toBeUndefined()
-  expect(await band.find({ type: 'Box', key: 'ended' })).toBeDefined()
   await band.unmount()
 })
 
@@ -184,17 +150,13 @@ test('agy usage keeps the Gemini group and drops an unused reset time', () => {
   expect(parseGemini('not json')).toEqual({})
 })
 
-test('runs are read as running or finished, and an ending is put in words', () => {
-  const { running, finished } = parseRuns(`${RUNS_LATER}D|bad name"|codex|exit=0 out=x\n`, 0)
-  expect(running.map(run => run.name)).toEqual(['bakis'])
-  expect(finished.map(run => ending(run, 240).title)).toEqual([
-    'Sidekicks · parser bitti',
-    'Sidekicks · uc iptal edildi',
-    'Sidekicks · dort hatayla bitti',
-    'Sidekicks · eski bitti',
-  ])
-  expect(ending({ name: 'w', agent: 'agy', result: 'exit=0 out=x worktree=/p/wt' }, 240).detail).toBe('Antigravity · 4 dk · worktree projeye alınmayı bekliyor')
-  expect(ending({ name: 'w', agent: 'codex', result: 'exit=1 out=x worktree=removed(no-changes)' }, undefined).detail).toBe('Codex · exit=1')
+test('only running runs are listed', () => {
+  expect(parseRuns(RUNS, 61000).map(run => [run.name, run.seconds])).toEqual([['parser', 60], ['bakis', undefined], ['uc', undefined], ['dort', undefined]])
+})
+
+test('a bar is 100 squares, as many lit as percent left', () => {
+  expect(barSvg(55).match(/<rect/g)).toHaveLength(100)
+  expect(barSvg(55).match(/#80808045/g)).toHaveLength(45)
 })
 
 test('a reset time is shown short', () => {

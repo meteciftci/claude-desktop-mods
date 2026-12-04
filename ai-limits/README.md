@@ -13,18 +13,18 @@ A band above the Claude Code prompt that shows what is **left** of the 5-hour an
 
 ## What it shows
 
-- **One row per tool** that has data: a bar for the 5-hour window and one for the week. The bar and the percentage go from green at 100% left to red at 0%. Next to each one is the time until the window resets (`2sa 18dk`, `3g 23sa`). A window whose reset time has passed shows 100%.
+- **One row per tool** that has data: a bar for the 5-hour window and one for the week. In the desktop app each bar is 100 small squares, one per percent left, which run out from the right as the limit is used; a terminal shows block characters. Squares and percentage go from green at 100% to red at 0%. Next to each one is the time until the window resets (`2sa 18dk`, `3g 23sa`). A window whose reset time has passed shows 100%.
 - **An `Ajanlar` (agents) row** when jobs started with the [sidekicks](../sidekicks/) plugin are running in the open project: name, agent and how long it has run. Up to three are listed, with `+N` for the rest.
-- In a terminal the bars are drawn with block characters; in the desktop app as small graphics.
 
 Limits are read every 5 minutes, and the Claude limit also every time Claude Code reports usage. Running jobs are checked every 10 seconds.
 
 ## Notifications
 
-- **Low limit:** when less than 10% of a window is left, you get one notification for that window, with the time until it resets. It is not repeated until the window resets.
-- **Job finished:** when a sidekicks job that the band saw running ends, a card headed `Sidekicks · <name>` appears above the band, green when it finished, red when it failed (with its exit code), grey when it was cancelled. It shows the agent, how long the job ran, and whether a worktree is still waiting to be landed. **Sonucu incele** (look at the result) asks Claude to read and summarize it; **Kapat** closes the card. A short chime plays for a finished or failed job (macOS; other systems stay silent), and a system notification is sent where the client supports one. The card shows even while the band is hidden with `/limitler`.
+When less than 10% of a window is left, you get one notification for that window, with the time until it resets. It is not repeated until the window resets.
 
-The low-limit notice goes through Claude Code's notification channel (the desktop app's, or your terminal's); where there is none, it appears as a toast.
+It goes through Claude Code's notification channel (the desktop app's, or your terminal's); where there is none, it appears as a toast.
+
+The notice for a finished agent job comes from the [sidekicks](../sidekicks/) plugin itself.
 
 ## Where the numbers come from
 

@@ -130,7 +130,11 @@ Worktrees do not pile up. Every way out removes the worktree and its git record:
 
 `cancel <name>` stops a running job; a `write` run may leave files half changed, so look at `git diff`. On Windows a cancelled run usually cannot be resumed. `clean <name>` or `clean --all` deletes the folders of runs that are not running, reports and session ids included.
 
-With the [ai-limits](../ai-limits/) plugin from the same repository, running jobs also show above the Claude Code prompt, and you get a notification when one finishes, fails or is cancelled.
+### Notifications
+
+When a run of the open project ends, a toast headed `sidekicks` appears at the top right for 15 seconds: the run's name and whether it finished, failed (with the exit code) or was cancelled, the agent, how long it ran, and whether a worktree is still waiting to be landed. A finished or failed run also plays a short chime (macOS), and a system notification titled `Sidekicks · <name>` is sent where the client supports one. The text is in Turkish. Runs are looked at every 10 seconds, so a run that starts and ends in between gets no toast. This needs a Claude Code that runs hooks modules, on macOS or Linux.
+
+With the [ai-limits](../ai-limits/) plugin from the same repository, running jobs also show above the Claude Code prompt.
 
 Codex only works inside a git repository (or a folder it trusts). To let it work elsewhere, set `SIDEKICKS_SKIP_GIT_CHECK=1`; without git there is no history to undo a `write` run.
 
@@ -140,7 +144,7 @@ Codex only works inside a git repository (or a folder it trusts). To let it work
 
 ## What the plugin runs and sends
 
-- The plugin has no hooks, no MCP server and no network code of its own. It only runs when Claude calls the wrapper script.
+- The plugin has no MCP server and no network code of its own. Its one hooks module reads `.sidekicks-runs/` with a small `/bin/sh` script every 10 seconds to announce runs that ended; everything else runs only when Claude calls the wrapper script.
 - The wrapper runs your locally installed `codex` command in your project directory. Codex sends your task text and the code it reads to OpenAI under your own Codex account, as it does when you run it yourself.
 - With `-a agy`, your task text and the code it reads go to Google under your own Antigravity account instead (and to the provider of the model you pick, as agy handles it).
 - Codex `write` runs use Codex's `workspace-write` sandbox and can edit files in the project. `audit`, `challenge` and `read` runs use the `read-only` sandbox.

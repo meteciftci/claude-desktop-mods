@@ -13,18 +13,18 @@ Claude Code'da mesaj kutusunun üstünde, Claude, Codex ve Gemini'nin 5 saatlik 
 
 ## Ne gösterir
 
-- Verisi olan **her araç için bir satır**: 5 saatlik dönem ve hafta için birer çubuk. Çubuk ve yüzde, %100 kalanda yeşilden %0'da kırmızıya döner. Yanında dönemin yenilenmesine kalan süre yazar (`2sa 18dk`, `3g 23sa`). Yenilenme zamanı geçmiş bir dönem %100 görünür.
+- Verisi olan **her araç için bir satır**: 5 saatlik dönem ve hafta için birer çubuk. Masaüstü uygulamasında her çubuk, kalan her yüzde için bir tane olmak üzere 100 küçük karedir; limit harcandıkça kareler sağdan eksilir. Terminalde blok karakterler görünür. Kareler ve yüzde, %100 kalanda yeşilden %0'da kırmızıya döner. Yanında dönemin yenilenmesine kalan süre yazar (`2sa 18dk`, `3g 23sa`). Yenilenme zamanı geçmiş bir dönem %100 görünür.
 - Açık projede [sidekicks](../sidekicks/) eklentisiyle başlatılmış işler çalışıyorsa **`Ajanlar` satırı**: ad, ajan ve ne kadar süredir çalıştığı. En fazla üçü yazılır, kalanı `+N` olarak gösterilir.
-- Terminalde çubuklar blok karakterlerle, masaüstü uygulamasında küçük grafiklerle çizilir.
 
 Limitler 5 dakikada bir okunur; Claude limiti ayrıca Claude Code her kullanım bildirdiğinde güncellenir. Çalışan işler 10 saniyede bir kontrol edilir.
 
 ## Bildirimler
 
-- **Azalan limit:** bir dönemin %10'undan azı kaldığında, o dönem için bir kez, yenilenmeye kalan süreyle birlikte bildirim gelir. Dönem yenilenene kadar tekrarlanmaz.
-- **Biten iş:** şeridin çalışırken gördüğü bir sidekicks işi sona erince şeridin üstünde `Sidekicks · <ad>` başlıklı bir kart çıkar: bittiyse yeşil, hata ile bittiyse kırmızı (çıkış koduyla), iptal edildiyse gri. Kartta ajan, işin ne kadar sürdüğü ve projeye alınmayı bekleyen bir worktree olup olmadığı yazar. **Sonucu incele** Claude'dan sonucu okuyup özetlemesini ister; **Kapat** kartı kapatır. Biten ya da hata veren iş için kısa bir ses çalar (macOS; diğer sistemlerde sessizdir), istemci destekliyorsa sistem bildirimi de gönderilir. `/limitler` ile şerit gizliyken de kart görünür.
+Bir dönemin %10'undan azı kaldığında, o dönem için bir kez, yenilenmeye kalan süreyle birlikte bildirim gelir. Dönem yenilenene kadar tekrarlanmaz.
 
-Azalan limit uyarısı Claude Code'un bildirim kanalından (masaüstü uygulamasının ya da terminalinizin) gider; kanal yoksa kısa bir uyarı (toast) olarak görünür.
+Uyarı Claude Code'un bildirim kanalından (masaüstü uygulamasının ya da terminalinizin) gider; kanal yoksa kısa bir uyarı (toast) olarak görünür.
+
+Biten ajan işinin bildirimi [sidekicks](../sidekicks/) eklentisinin kendisinden gelir.
 
 ## Değerler nereden gelir
 

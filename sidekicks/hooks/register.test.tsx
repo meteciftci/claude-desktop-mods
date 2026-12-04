@@ -1,0 +1,70 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+import { ending, parseRuns } from './register'
+
+// The test runner has timers; the hooks module's own environment does not.
+declare function setTimeout(done: () => void, ms: number): unknown
+const settle = async () => {
+  for (let i = 0; i < 50; i++) await new Promise<void>(done => setTimeout(done, 2))
+}
+
+const RUNNING = 'R|parser|codex|1\nR|bakis|agy|\nR|uc|codex|\nD|eski|codex|exit=0 out=x\n'
+const LATER = 'R|bakis|agy|\nD|parser|codex|exit=0 out=x\nD|uc|codex|exit=1 out=x\nD|eski|codex|exit=0 out=x\n'
+
+test('a run seen running that ends gets a toast, one sound and a notification', async ($, on) => {
+  const toasts: string[] = []
+  const titles: string[] = []
+  const played: string[] = []
+  let runs = RUNNING
+  const clock = mock.clock(on)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', (_, e) => {
+    toasts.push(JSON.stringify(e))
+
+    return { value: undefined }
+  })
+  on('ui.notify', (_, e) => {
+    titles.push(e.title ?? '')
+
+    return { value: { isSent: true, channel: 'client' } as const }
+  })
+  on('audio.play', (_, e) => {
+    played.push(JSON.stringify(e))
+
+    return { value: undefined }
+  })
+  on('process.run', () => ({
+    value: { exitCode: 0, stdout: runs, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+  }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await settle()
+  // What had ended before the session is not announced.
+  expect(toasts).toHaveLength(0)
+  runs = LATER
+  await clock.advance(10000)
+  await settle()
+  expect(toasts).toHaveLength(2)
+  expect(toasts[0]).toContain('✅ parser bitti · Codex')
+  expect(toasts[1]).toContain('❌ uc hatayla bitti · Codex · exit=1')
+  expect(toasts[0]).toContain('15000')
+  expect(titles).toEqual(['Sidekicks · parser bitti', 'Sidekicks · uc hatayla bitti'])
+  expect(played).toHaveLength(1)
+  expect(played[0]).toContain('failed.wav')
+  // Said once only.
+  await clock.advance(10000)
+  await settle()
+  expect(toasts).toHaveLength(2)
+})
+
+test('runs are read as running or finished, and an ending is put in words', () => {
+  const { running, finished } = parseRuns(LATER, 0)
+  expect(running.map(run => run.name)).toEqual(['bakis'])
+  expect(finished.map(run => ending(run, 240).title)).toEqual([
+    'Sidekicks · parser bitti',
+    'Sidekicks · uc hatayla bitti',
+    'Sidekicks · eski bitti',
+  ])
+  expect(ending({ name: 'w', agent: 'agy', result: 'exit=0 out=x worktree=/p/wt' }, 240).detail).toBe('Antigravity · 4 dk · worktree projeye alınmayı bekliyor')
+  expect(ending({ name: 'w', agent: 'codex', result: 'exit=130 out=x worktree=removed(no-changes)' }, undefined).toast).toBe('⏹ w iptal edildi · Codex')
+})

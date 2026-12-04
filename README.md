@@ -13,10 +13,10 @@ Plugins for [Claude Code](https://claude.com/claude-code) that make it easier to
 
 | Plugin | What it does |
 | - | - |
-| [ai-limits](ai-limits/) | Shows what is left of the 5-hour and weekly limits of Claude, Codex and Gemini as a band above the Claude Code prompt, read straight from each tool's own CLI. Lists running sidekicks jobs and notifies you when one ends or a limit runs low. |
-| [sidekicks](sidekicks/) | Runs the Codex CLI or the Antigravity CLI (`agy`) as a background helper agent: delegate tasks to named parallel sessions, resume them with context, and get independent audits and adversarial reviews as structured findings. Write jobs can work in a git worktree of their own, which is removed again when the work is landed. |
+| [ai-limits](ai-limits/) | Shows what is left of the 5-hour and weekly limits of Claude, Codex and Gemini as a band above the Claude Code prompt, read straight from each tool's own CLI. Lists running sidekicks jobs and notifies you when a limit runs low. |
+| [sidekicks](sidekicks/) | Runs the Codex CLI or the Antigravity CLI (`agy`) as a background helper agent: delegate tasks to named parallel sessions, resume them with context, and get independent audits and adversarial reviews as structured findings. Write jobs can work in a git worktree of their own, which is removed again when the work is landed. A toast and a chime tell you when a job ends. |
 
-The two work on their own, and better together: with both installed, the band shows which sidekicks jobs are running and tells you when they finish, so you can see at a glance which tool still has room before you hand it the next task.
+The two work on their own, and better together: with both installed, the band shows which sidekicks jobs are running, so you can see at a glance which tool still has room before you hand it the next task.
 
 ## Setup from scratch
 
@@ -139,7 +139,7 @@ claude plugin marketplace remove desktop-mods
 ```
 .claude-plugin/marketplace.json   the marketplace: lists both plugins
 ai-limits/                        the limits band (a Claude Code hooks module in TypeScript)
-sidekicks/                        the helper-agent plugin (skills + bash and PowerShell wrappers)
+sidekicks/                        the helper-agent plugin (skills, bash and PowerShell wrappers, finished-job notice)
 .github/workflows/test.yml        tests on every push
 ```
 
@@ -151,6 +151,7 @@ Each plugin's README has the details: [ai-limits](ai-limits/README.md), [sidekic
 bash sidekicks/tests/run.sh        # both wrappers, against stand-ins for codex and agy
 claude plugin test ai-limits       # the band, against a simulated Claude Code engine
 claude plugin validate ai-limits
+claude plugin test sidekicks       # the finished-job notice
 ```
 
 None of them needs an account or uses any quota. GitHub Actions runs them on Ubuntu and macOS for every push.
