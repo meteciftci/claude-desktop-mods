@@ -3,6 +3,8 @@ import type { EngineInterface, Register } from 'claude-code'
 const EVERY_MS = 10 * 1000
 // How long the toast of an ended run stays.
 const TOAST_MS = 15 * 1000
+// How often left-behind worktrees are looked after, while there is any.
+const SWEEP_MS = 60 * 1000
 const AGENTS: Record<string, string> = { codex: 'Codex', agy: 'Antigravity' }
 const TONES = {
   done: { mark: '✅', words: 'bitti', sound: 'sounds/done.wav' },
@@ -12,13 +14,13 @@ const TONES = {
 
 // The runs of this project. A running one is "R|name|agent|started": no result
 // recorded yet and the recorded process is there. A finished one is
-// "D|name|agent|result line".
+// "D|name|agent|result line", followed by "W|name" while it still has a worktree.
 export const RUNS_SCRIPT = [
   'cd "${SIDEKICKS_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}" || exit 0',
   'for d in .sidekicks-runs/*/; do d=${d%/}',
   '[ -d "$d" ] || continue',
   'agent=$(cat "$d/agent" 2>/dev/null)',
-  'if [ -s "$d/done" ]; then printf "D|%s|%s|%s\\n" "${d##*/}" "$agent" "$(head -n 1 "$d/done")"; continue; fi',
+  'if [ -s "$d/done" ]; then printf "D|%s|%s|%s\\n" "${d##*/}" "$agent" "$(head -n 1 "$d/done")"; [ ! -e "$d/wt" ] || printf "W|%s\\n" "${d##*/}"; continue; fi',
   'pid=$(cat "$d/pid" 2>/dev/null)',
   '[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || continue',
   // A later process can get the same id: the recorded start time tells them apart.
@@ -86,6 +88,18 @@ async function announce($: EngineInterface, list: ReturnType<typeof ending>[]) {
   }
 }
 
+let swept: number | undefined
+
+// A worktree whose commits were merged with git, not landed, is removed by the wrapper.
+async function sweep($: EngineInterface, now: number) {
+  if (swept !== undefined && now - swept < SWEEP_MS) return
+  swept = now
+  const output = (await $.process.run(['bash', `${$.plugin.root}/scripts/sidekicks.sh`, 'sweep'], { timeoutMs: 60000 })).stdout
+  for (const [, name] of output.matchAll(/^removed worktree: (\S+)/gm)) {
+    $.ui.toast(`🧹 ${name} worktree'si silindi: commit'leri projede`, { timeoutMs: TOAST_MS })
+  }
+}
+
 async function look($: EngineInterface) {
   if (isLooking) return
   isLooking = true
@@ -104,6 +118,7 @@ async function look($: EngineInterface) {
       return [ending(run, seconds)]
     })
     if (list.length) await announce($, list)
+    if (/^W\|/m.test(output)) await sweep($, now)
   } catch {
     // The next look tries again.
   } finally {

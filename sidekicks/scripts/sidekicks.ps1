@@ -9,6 +9,7 @@
 #   sidekicks.ps1 diff      <name>                       what a worktree run changed: a summary, and the patch in .sidekicks-runs\<name>\land.patch
 #   sidekicks.ps1 land      <name>                       apply a worktree run's changes to the project (uncommitted) and remove its worktree
 #   sidekicks.ps1 tail      <name> [lines]               the latest events of a run, and how long ago it last wrote
+#   sidekicks.ps1 sweep                                  remove worktrees left behind although their commits are in the project (run and status do it too)
 #   sidekicks.ps1 status [<name>]                        running / finished / dead runs, with agent and time; details for one name
 #   sidekicks.ps1 cancel    <name>                       stop a running job and the processes it started
 #   sidekicks.ps1 clean     <name>|--all                 delete the folder of a run that is not running (--all: every such run)
@@ -169,6 +170,34 @@ function Remove-Worktree([string]$d) {
   & git -C $Root worktree remove --force $wt 2>&1 | Out-Null
   if (Test-Path $wt) { Remove-Item -LiteralPath $wt -Recurse -Force -ErrorAction SilentlyContinue }
   & git -C $Root worktree prune 2>&1 | Out-Null
+}
+
+# A worktree whose work reached the project by git itself (a commit merged or fast-forwarded, not land) holds
+# nothing of its own: it is clean and its HEAD is part of the project's HEAD.
+function Test-Landed([string]$d) {
+  $wt = Join-Path $d 'wt'
+  if (-not (Test-Path (Join-Path $wt '.git')) -or -not (Test-Path (Join-Path $d 'done'))) { return $false }
+  # git writes to stderr on a broken worktree; that only means "keep it".
+  $ErrorActionPreference = 'Continue'
+  $changed = @(& git -C $wt status --porcelain --untracked-files=normal --ignore-submodules=none 2>$null)
+  if ($LASTEXITCODE -ne 0 -or $changed.Count) { return $false }
+  $head = & git -C $wt rev-parse -q --verify HEAD 2>$null
+  if ($LASTEXITCODE -ne 0) { return $false }
+  & git -C $Root merge-base --is-ancestor $head HEAD 2>$null
+  return ($LASTEXITCODE -eq 0)
+}
+
+# Removes every such worktree; base stays, so resume can make a new one.
+function Clear-Landed {
+  if (-not (Test-Path $Runs) -or (Test-Link $Runs)) { return }
+  foreach ($run in @(Get-ChildItem -Path $Runs -Directory -ErrorAction SilentlyContinue | Where-Object { -not $_.Name.StartsWith('.') })) {
+    $d = $run.FullName
+    if (-not (Test-Path (Join-Path $d 'wt')) -or -not (Test-Ours $d) -or -not (Test-Landed $d)) { continue }
+    if (-not (Lock-Name $run.Name)) { continue }
+    # Looked at again under the lock: a resume may have started in between.
+    try { if (-not (Test-Busy $d) -and (Test-Landed $d)) { Remove-Worktree $d; "removed worktree: $($run.Name) (its commits are already in the project)" } }
+    finally { Unlock-Name }
+  }
 }
 
 # Everything the worktree changed since its base, new files included, in land.patch.
@@ -361,6 +390,7 @@ function Start-Structured([string]$Dir, [string]$Prompt) {
   else { Start-CodexJob $Dir (@('exec', '-C', $Root) + $Check + $ModelArgs + @('-s', 'read-only', '--json', '--output-schema', $Schema)) $Prompt }
 }
 
+if ($Cmd -in @('run', 'status')) { Clear-Landed | ForEach-Object { [Console]::Error.WriteLine($_) } }
 try { switch ($Cmd) {
   'run' {
     $sb = Sandbox $Rest[0]; $task = Text $Rest[1]; Test-Name $Name
@@ -434,6 +464,7 @@ plainly in summary and leave findings empty. Write summary as a short ship / do-
     Wait-Launched $d
     Write-Output "started: $d ($Label, output $(Join-Path $d 'review.md'))"
   }
+  'sweep' { Clear-Landed }
   'wait' {
     $d = Join-Path $Runs $Name
     if (-not $Name -or -not (Test-Path $d)) { throw "no run named '$Name'" }
@@ -468,6 +499,13 @@ plainly in summary and leave findings empty. Write summary as a short ship / do-
     if (-not (Test-Path (Join-Path $d 'wt')) -or -not (Read-Line (Join-Path $d 'base'))) { throw "run '$Name' has no worktree (run it with -Worktree; a landed or empty one is already removed)" }
     Use-Lock $Name
     if (Test-Busy $d) { throw "run '$Name' is still running" }
+    if ($Cmd -eq 'land' -and (Test-Landed $d)) {
+      Remove-Worktree $d
+      Remove-Item (Join-Path $d 'base') -ErrorAction SilentlyContinue
+      Unlock-Name
+      "landed: $Name (its commits were already in $Root; worktree removed)"
+      break
+    }
     $patch = Write-Patch $d
     $has = (Get-Item $patch).Length -gt 0
     if ($Cmd -eq 'diff') {
@@ -529,7 +567,7 @@ plainly in summary and leave findings empty. Write summary as a short ship / do-
       Unlock-Name
     }
   }
-  default { Get-Content $PSCommandPath -TotalCount 19 }
+  default { Get-Content $PSCommandPath -TotalCount 20 }
 } }
 finally {
   Unlock-Name

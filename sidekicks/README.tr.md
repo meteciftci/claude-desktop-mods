@@ -122,6 +122,7 @@ Worktree'ler birikmez. Hangi yoldan çıkılırsa çıkılsın worktree ve git k
 
 - `land <ad>`, işin değiştirdiği her şeyi (yeni dosyalar dahil) projenize işlenmemiş değişiklik olarak uygular ve worktree'yi siler. Bu arada aynı dosyalarda siz de değişiklik yaptıysanız, index'inize dokunmadan üç yönlü birleştirir (`git merge-tree`, git 2.40 ve üstü). Yalnızca gerçek bir çakışmada (iki taraf aynı satırları değiştirdiyse) durur: hiçbir şey değişmez, çakışan dosyalar yazılır, worktree ve `land.patch` saklanır.
 - Hiçbir şey değiştirmeyen iş, bitince worktree'sini kendisi siler (`done` içinde `worktree=removed(no-changes)`).
+- `land` yerine commit'ini git ile birleştirdiğiniz bir worktree de silinir: kendine ait değişikliği kalmamış ve commit'i projenin o anki dalına geçmiş olmalıdır. Buna `run`, `status` ve `sweep` bakar; Claude Code açıkken eklenti de dakikada bir kontrol eder (macOS ve Linux).
 - `clean <ad>` ve `clean --all` worktree'yi iş klasörüyle birlikte siler.
 
 `diff <ad>`, worktree işinin neyi değiştirdiğini gösterir ve yamayı `land.patch` dosyasına yazar; uygulamaz. `status`, worktree'si henüz uygulanmamış işleri işaretler.

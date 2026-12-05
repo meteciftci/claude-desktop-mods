@@ -12,6 +12,7 @@
 #   sidekicks.sh diff      <name>                       what a worktree run changed: a summary, and the patch in .sidekicks-runs/<name>/land.patch
 #   sidekicks.sh land      <name>                       apply a worktree run's changes to the project (uncommitted) and remove its worktree
 #   sidekicks.sh tail      <name> [lines]               the latest events of a run, and how long ago it last wrote
+#   sidekicks.sh sweep                                  remove worktrees left behind although their commits are in the project (run and status do it too)
 #   sidekicks.sh status [<name>]                        running / finished / dead runs, with agent and time; details for one name
 #   sidekicks.sh cancel <name>                          stop a running job and the processes it started
 #   sidekicks.sh clean  <name>|--all                    delete the folder of a run that is not running (--all: every such run)
@@ -23,7 +24,7 @@ SCHEMA="$HERE/findings.schema.json"
 ROOT="${SIDEKICKS_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"; cd "$ROOT"
 AGENT=""; MODEL=""; EFFORT=""; WORKTREE=""; RUNS="$ROOT/.sidekicks-runs"
 WORK="$ROOT"   # where the agent works: the project, or the run's own worktree
-usage() { sed -n 2,19p "$0" >&2; exit 2; }
+usage() { sed -n 2,20p "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     -a|--agent)  [ $# -ge 2 ] || usage; AGENT="$2"; shift 2;;
@@ -119,6 +120,27 @@ wt_tidy() { # $1=run dir, at the end of a job: prints what became of the worktre
   if [ -z "$(git -C "$wt" status --porcelain 2>/dev/null)" ] && [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" = "$(cat "$1/base" 2>/dev/null)" ]; then
     wt_remove "$1"; printf ' worktree=removed(no-changes)'
   else printf ' worktree=%s' "$wt"; fi
+}
+# A worktree whose work reached the project by git itself (a commit merged or fast-forwarded, not land) holds
+# nothing of its own: it is clean and its HEAD is part of the project's HEAD.
+wt_landed() { # $1=run dir
+  local wt="$1/wt" s h
+  [ -e "$wt/.git" ] && [ -s "$1/done" ] || return 1
+  s=$(git -C "$wt" status --porcelain --untracked-files=normal --ignore-submodules=none 2>/dev/null) || return 1
+  [ -z "$s" ] || return 1
+  h=$(git -C "$wt" rev-parse -q --verify HEAD) || return 1
+  git -C "$ROOT" merge-base --is-ancestor "$h" HEAD 2>/dev/null
+}
+wt_sweep() { # removes every such worktree; base stays, so resume can make a new one
+  local d n
+  for d in "$RUNS"/*/; do
+    d="${d%/}"; n=$(basename "$d")
+    [ -e "$d/wt" ] && ours "$d" && wt_landed "$d" || continue
+    lock "$n" || continue
+    # Looked at again under the lock: a resume may have started in between.
+    if ! busy "$d" && wt_landed "$d"; then wt_remove "$d"; echo "removed worktree: $n (its commits are already in the project)"; fi
+    unlock
+  done
 }
 wt_merge() { # $1=run dir: when the patch does not apply as is, a three-way merge with the project's current files
   # (uncommitted and new ones included) against the worktree's base. Writes merge.patch and returns 1 on a conflict.
@@ -284,7 +306,9 @@ structured() { # $1=dir $2=prompt: read-only run with findings.schema.json outpu
   if [ "$AGENT" = agy ]; then agy_start "$1" read "$SCHEMA" "$2"
   else start "$1" codex exec -C "$ROOT" ${CHECK[@]+"${CHECK[@]}"} ${OPTS[@]+"${OPTS[@]}"} -s read-only --json --output-schema "$SCHEMA" "$2"; fi
 }
+case "$cmd" in run|status) [ -L "$RUNS" ] || wt_sweep >&2;; esac
 case "$cmd" in
+  sweep)  [ -L "$RUNS" ] || wt_sweep;;
   run)    [ $# -ge 3 ] || usage; sb=$(sandbox "$2"); task=$(text "$3"); valid "$1"
           [ -z "$WORKTREE" ] || [ "$2" = write ] || { echo "-w is for write runs" >&2; exit 2; }
           [ ! -d "$RUNS/$1/wt" ] || busy "$RUNS/$1" || { echo "run '$1' has a worktree that was not landed; land or clean it first, or resume it" >&2; exit 1; }
@@ -354,6 +378,9 @@ Review $(target ${TGT[@]+"${TGT[@]}"}).")
           [ -d "$d/wt" ] && [ -s "$d/base" ] || { echo "run '$1' has no worktree (run it with -w; a landed or empty one is already removed)" >&2; exit 1; }
           lock "$1" || locked "$1"
           ! busy "$d" || { echo "run '$1' is still running" >&2; exit 1; }
+          if [ "$cmd" = land ] && wt_landed "$d"; then
+            wt_remove "$d"; rm -f "$d/base"; unlock; echo "landed: $1 (its commits were already in $ROOT; worktree removed)"; exit 0
+          fi
           wt_patch "$d" || { echo "could not read the changes in $d/wt" >&2; exit 1; }
           if [ "$cmd" = diff ]; then
             if [ -s "$d/land.patch" ]; then git apply --stat "$d/land.patch"; echo "patch: $d/land.patch"; else echo "no changes"; fi

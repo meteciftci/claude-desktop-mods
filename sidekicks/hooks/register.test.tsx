@@ -57,6 +57,34 @@ test('a run seen running that ends gets a toast, one sound and a notification', 
   expect(toasts).toHaveLength(2)
 })
 
+test('a worktree left behind is swept, at most once a minute', async ($, on) => {
+  const clock = mock.clock(on)
+  const toasts: string[] = []
+  let sweeps = 0
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', (_, e) => {
+    toasts.push(JSON.stringify(e))
+
+    return { value: undefined }
+  })
+  on('process.run', (_, e) => {
+    const isSweep = e.argv[2] === 'sweep'
+    if (isSweep) sweeps++
+    const stdout = isSweep ? 'removed worktree: vmsplit (its commits are already in the project)\n' : 'D|vmsplit|codex|exit=0 out=x\nW|vmsplit\n'
+
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await settle()
+  await clock.advance(30000)
+  await settle()
+  expect(sweeps).toBe(1)
+  expect(toasts[0]).toContain('vmsplit worktree')
+  await clock.advance(40000)
+  await settle()
+  expect(sweeps).toBe(2)
+})
+
 test('runs are read as running or finished, and an ending is put in words', () => {
   const { running, finished } = parseRuns(LATER, 0)
   expect(running.map(run => run.name)).toEqual(['bakis'])

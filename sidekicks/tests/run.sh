@@ -184,6 +184,28 @@ suite() { # $1=sh|ps
   check "and how long ago the run wrote" has "$out" "ago"
   check "every worktree is gone after clean --all" eval 'X clean --all >/dev/null && test "$(worktrees)" = 1'
 
+  # worktrees whose commits reached the project without land
+  commit_in() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t commit -qm agent; }
+  STUB_WRITE=m1.txt XW run m1 write task >/dev/null 2>&1; X wait m1 >/dev/null 2>&1
+  commit_in .sidekicks-runs/m1/wt
+  X sweep >/dev/null 2>&1
+  check "sweep keeps a worktree whose commit is not in the project" test -d .sidekicks-runs/m1/wt
+  git merge -q "$(git -C .sidekicks-runs/m1/wt rev-parse HEAD)"
+  echo extra >.sidekicks-runs/m1/wt/extra.txt; X sweep >/dev/null 2>&1
+  check "and one with changes of its own" test -d .sidekicks-runs/m1/wt
+  rm .sidekicks-runs/m1/wt/extra.txt; out="$(X sweep 2>&1)"
+  check "sweep removes a merged, clean worktree" eval 'test ! -e .sidekicks-runs/m1/wt && test "$(worktrees)" = 1'
+  check "and says which" has "$out" "removed worktree: m1"
+  STUB_WRITE=m2.txt XW run m2 write task >/dev/null 2>&1; X wait m2 >/dev/null 2>&1
+  commit_in .sidekicks-runs/m2/wt; git merge -q "$(git -C .sidekicks-runs/m2/wt rev-parse HEAD)"
+  X status >/dev/null 2>&1
+  check "status sweeps too" test ! -e .sidekicks-runs/m2/wt
+  STUB_WRITE=m3.txt XW run m3 write task >/dev/null 2>&1; X wait m3 >/dev/null 2>&1
+  commit_in .sidekicks-runs/m3/wt; git merge -q "$(git -C .sidekicks-runs/m3/wt rev-parse HEAD)"
+  out="$(X land m3 2>&1)"
+  check "land of an already merged run removes the worktree" eval 'has "$out" "already in" && test ! -e .sidekicks-runs/m3/wt'
+  X clean --all >/dev/null 2>&1
+
   : >"$SIDEKICKS_LOG"; SIDEKICKS_SKIP_GIT_CHECK=1 X run s read task >/dev/null 2>&1; X wait s >/dev/null 2>&1
   check "SIDEKICKS_SKIP_GIT_CHECK passes the flag" logged --skip-git-repo-check
   : >"$SIDEKICKS_LOG"; X run s2 read task >/dev/null 2>&1; X wait s2 >/dev/null 2>&1

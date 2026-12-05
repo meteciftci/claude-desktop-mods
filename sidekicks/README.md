@@ -121,6 +121,7 @@ A second `run` or `resume` under a name that is still running is refused. `statu
 Worktrees do not pile up. Every way out removes the worktree and its git record:
 
 - `land <name>` applies everything the run changed, new files included, to your project as uncommitted changes and removes the worktree. Where you changed the same files meanwhile, it merges three-way (`git merge-tree`, git 2.40 or newer) without touching your index. Only a real conflict (both sides changed the same lines) stops it: then nothing is changed, the conflicting files are named, and the worktree and `land.patch` are kept.
+- A worktree whose commits you merged with git instead of `land` is removed too, once it has no changes of its own and its commit is part of the project's current branch. `run`, `status` and `sweep` check this, and so does the plugin once a minute while Claude Code is open (macOS and Linux).
 - A run that changed nothing removes its worktree when it ends (`done` says `worktree=removed(no-changes)`).
 - `clean <name>` and `clean --all` remove the worktree with the run folder.
 

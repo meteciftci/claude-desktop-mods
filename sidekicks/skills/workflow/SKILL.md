@@ -32,6 +32,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/sid
 | `wait <name>` | Blocks until the run finishes |
 | `diff <name>` | What a worktree run changed; writes `land.patch` |
 | `land <name>` | Applies a worktree run's changes to the project and removes the worktree |
+| `sweep` | Removes clean worktrees whose commits are already in the project (`run` and `status` do it too) |
 | `tail <name> [lines]` | Latest events of a run and how long ago it last wrote |
 | `status [<name>]` | `running`, `dead`, or `exit=<code> out=<file>`, with agent and time; details for one name |
 | `cancel <name>` | Stops a running job and the processes it started |
@@ -55,6 +56,7 @@ A worktree is a full copy of the project, so **never leave one behind**:
 - `land` merges three-way with what changed in the project meanwhile. If it reports a conflict, nothing changed and the worktree stays; resolve it with the user.
 - If the work is not wanted, `clean <name>` (with the user's agreement) removes it.
 - A run that changed nothing removes its worktree by itself.
+- If you took a run's commit over with git (merge, fast-forward) instead of `land`, the clean worktree is removed by the next `run`, `status` or `sweep`. A cherry-picked or copied change is not recognized: `clean <name>` it.
 - Before you end your work, `status` must show no run marked `worktree` that you started, unless the user asked to keep it.
 
 ## Antigravity (agy)
