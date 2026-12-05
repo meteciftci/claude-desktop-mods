@@ -10,6 +10,11 @@ mkdir -p "$T/bin"
 cat >"$T/bin/codex" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$@" "cwd=$PWD" >>"$SIDEKICKS_LOG"
+case "$1 $2" in
+  "--version "*) echo "codex-cli 0.173.0"; exit 0;;
+  "exec --help") echo "--json --output-schema --sandbox resume"; exit 0;;
+  "login status") exit "${STUB_LOGIN:-0}";;
+esac
 [ "$1" = exec ] && [ -n "$STUB_WRITE" ] && echo changed >"$STUB_WRITE"
 [ "$1" = exec ] && [ -z "$STUB_QUIET" ] && echo '{"type":"thread.started","thread_id":"T1"}'
 sleep "${STUB_SLEEP:-0}"
@@ -18,13 +23,19 @@ while [ $# -gt 0 ]; do [ "$1" = -o ] && echo report >"$2"; shift; done
 EOF
 cat >"$T/bin/agy" <<'EOF'
 #!/bin/sh
+case "$1" in
+  --version) echo 1.5.21; exit 0;;
+  --help) echo "--input-format --output-format --json-schema --conversation --settings --add-dir --mode ${STUB_AGY_OLD:-"--sandbox"}"; exit 0;;
+esac
 cat >>"$SIDEKICKS_LOG"; echo "cwd=$PWD" >>"$SIDEKICKS_LOG"
+printf '%s\n' "$@" >>"$SIDEKICKS_LOG"
+while [ $# -gt 0 ]; do [ "$1" = --settings ] && cat "$2" >>"$SIDEKICKS_LOG"; shift; done
 [ -n "$STUB_WRITE" ] && echo changed >"$STUB_WRITE"
 echo '{"event":"result","result":{"status":"SUCCESS","response":"agy report","conversation_id":"A1"}}'
 EOF
 chmod +x "$T/bin/codex" "$T/bin/agy"
 export PATH="$T/bin:$PATH" SIDEKICKS_LOG="$T/log"
-unset STUB_QUIET SIDEKICKS_AGENT SIDEKICKS_MODEL SIDEKICKS_EFFORT SIDEKICKS_AGY_MODEL SIDEKICKS_AGY_EFFORT SIDEKICKS_ROOT SIDEKICKS_SKIP_GIT_CHECK
+unset STUB_QUIET STUB_LOGIN STUB_AGY_OLD SIDEKICKS_AGY_SHELL SIDEKICKS_AGY_READ SIDEKICKS_AGENT SIDEKICKS_MODEL SIDEKICKS_EFFORT SIDEKICKS_AGY_MODEL SIDEKICKS_AGY_EFFORT SIDEKICKS_ROOT SIDEKICKS_SKIP_GIT_CHECK
 
 FAIL=0
 check() { # $1=description, rest=command that must succeed
@@ -137,6 +148,37 @@ suite() { # $1=sh|ps
   check "no name lock is left behind" eval '! ls -d .sidekicks-runs/.lock-* 2>/dev/null'
 
   check "agy run finishes" eval 'XA run g read task && X wait g && grep -q "agy report" .sidekicks-runs/g/out0.md'
+
+  # a shell for agy, in its sandbox
+  agy_run() { : >"$SIDEKICKS_LOG"; XA run "$1" "$2" task >/dev/null 2>&1; X wait "$1" >/dev/null 2>&1; }
+  said() { grep -q -- "$1" "$SIDEKICKS_LOG"; }
+  SIDEKICKS_AGY_SHELL=1 agy_run sh1 write
+  check "an agy write run gets a sandboxed shell" eval 'logged --sandbox && said enableTerminalSandbox && said proceed-in-sandbox && said "mcp(\*)"'
+  check "with no command or write ban" fails said 'command(\*)'
+  SIDEKICKS_AGY_SHELL=1 agy_run sh2 read
+  check "an agy read run gets none" eval 'fails logged --sandbox && said "command(\*)" && said "write_file(\*)"'
+  SIDEKICKS_AGY_SHELL=0 agy_run sh3 write
+  check "and it can be turned off" eval 'fails logged --sandbox && said "command(\*)"'
+  mkdir -p "$T/home/tool/bin" "$T/home/tool/lib" "$T/home/tool/secrets"
+  printf '#!/bin/sh\n' >"$T/home/tool/bin/node"; chmod +x "$T/home/tool/bin/node"
+  HOME="$T/home" PATH="$T/home/tool/bin:$PATH" SIDEKICKS_AGY_SHELL=1 SIDEKICKS_AGY_READ=/opt/extra agy_run sh4 write
+  check "the sandbox may read a toolchain in the home folder" eval 'said "read_file($T/home/tool/bin)" && said "read_file($T/home/tool/lib)"'
+  check "but not what lies beside it" fails said "read_file($T/home/tool)"
+  check "and what SIDEKICKS_AGY_READ names" said "read_file(/opt/extra)"
+  : >"$SIDEKICKS_LOG"
+  if [ "$kind" = sh ]; then SIDEKICKS_AGY_SHELL=1 X -a agy -w run sh5 write task >/dev/null 2>&1; else SIDEKICKS_AGY_SHELL=1 X run sh5 write task -Agent agy -Worktree >/dev/null 2>&1; fi
+  X wait sh5 >/dev/null 2>&1
+  check "and in a worktree run the repository" said "read_file(.*/proj-$kind/.git)"
+  X clean --all >/dev/null 2>&1
+
+  # doctor
+  out="$(SIDEKICKS_AGY_SHELL=1 X doctor 2>&1)"
+  check "doctor passes when all is there" eval 'SIDEKICKS_AGY_SHELL=1 X doctor && has "$out" "ok codex-login" && has "$out" "ok agy"'
+  out="$(STUB_LOGIN=1 X doctor 2>&1)"
+  check "doctor names a missing sign-in" has "$out" "missing codex-login"
+  check "and fails" eval '! STUB_LOGIN=1 X doctor'
+  out="$(STUB_AGY_OLD=old SIDEKICKS_AGY_SHELL=1 X doctor 2>&1)"
+  check "doctor names an agy without a sandbox" has "$out" "missing agy-flags"
 
   # worktree runs
   : >"$SIDEKICKS_LOG"; STUB_WRITE=new.txt XW run w1 write task >/dev/null 2>&1; X wait w1 >/dev/null 2>&1

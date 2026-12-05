@@ -80,7 +80,7 @@ Yalnızca istediklerinizi kurun. Ardından yeni bir Claude Code oturumu açın y
 ### 6. Kontrol
 
 - **ai-limits:** şerit birkaç saniye içinde mesaj kutusunun üstünde görünür. Satırı olmayan araç kurulu değildir, oturumu açık değildir ya da bulunamamıştır; [Sorun giderme](#sorun-giderme) bölümüne bakın.
-- **sidekicks:** projenizde `/sidekicks:setup` yazın. Codex ve Antigravity kurulumunu kontrol eder ve Claude'un her seferinde söylenmeden bunları kullanması için projenin `CLAUDE.md` dosyasına kısa bir bölüm eklemeyi teklif eder. Sonra deneyin: *"Codex'e kendi worktree'sinde ayrıştırıcı için bir birim testi yazdır."*
+- **sidekicks:** oturum açılınca eksikleri (Codex ya da `agy`, oturum, `jq`) bir bildirimle söyler. Projenizde `/sidekicks:setup` yazın: kontrolün tamamını gösterir ve Claude'un her seferinde söylenmeden bunları kullanması için projenin `CLAUDE.md` dosyasına kısa bir bölüm eklemeyi teklif eder. Sonra deneyin: *"Codex'e kendi worktree'sinde ayrıştırıcı için bir birim testi yazdır."*
 
 ### Linux ve Windows
 

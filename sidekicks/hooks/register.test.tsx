@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { ending, parseRuns } from './register'
+import { ending, needs, parseRuns } from './register'
 
 // The test runner has timers; the hooks module's own environment does not.
 declare function setTimeout(done: () => void, ms: number): unknown
@@ -83,6 +83,32 @@ test('a worktree left behind is swept, at most once a minute', async ($, on) => 
   await clock.advance(40000)
   await settle()
   expect(sweeps).toBe(2)
+})
+
+test('what is missing is said at session start, once', async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  const toasts: string[] = []
+  const report = 'ok git: git version 2\nmissing codex-login: not signed in\nmissing jq: agy needs jq\n'
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', (_, e) => {
+    toasts.push(JSON.stringify(e))
+
+    return { value: undefined }
+  })
+  on('process.run', (_, e) => ({
+    value: { exitCode: 1, stdout: e.argv[2]?.includes('doctor') ? report : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+  }))
+  const start = () => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await start()
+  await settle()
+  expect(toasts).toHaveLength(1)
+  expect(toasts[0]).toContain('codex login')
+  expect(toasts[0]).toContain('brew install jq')
+  await start()
+  await settle()
+  expect(toasts).toHaveLength(1)
+  expect(needs(report)).toEqual(['codex-login', 'jq'])
 })
 
 test('runs are read as running or finished, and an ending is put in words', () => {

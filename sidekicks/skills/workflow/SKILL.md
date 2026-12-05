@@ -32,6 +32,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/sid
 | `wait <name>` | Blocks until the run finishes |
 | `diff <name>` | What a worktree run changed; writes `land.patch` |
 | `land <name>` | Applies a worktree run's changes to the project and removes the worktree |
+| `doctor` | Say what is installed and signed in, and what is missing |
 | `sweep` | Removes clean worktrees whose commits are already in the project (`run` and `status` do it too) |
 | `tail <name> [lines]` | Latest events of a run and how long ago it last wrote |
 | `status [<name>]` | `running`, `dead`, or `exit=<code> out=<file>`, with agent and time; details for one name |
@@ -63,8 +64,10 @@ A worktree is a full copy of the project, so **never leave one behind**:
 
 Codex is the default. Use `-a agy` when the user asks for Antigravity, `agy` or a Gemini model, or sets `SIDEKICKS_AGENT=agy`. The commands, run directories and findings format are the same. `resume` remembers the agent of the run, so `-a` is not needed there. What differs:
 
-- **No shell and no MCP tools**, in any mode. In `write` mode it can only read and edit files; every build, test and command is yours. Say so in the task, and do not ask it to delete, move or generate files through commands.
-- `read`, `audit`, `challenge` and `review` also deny file writes. For `challenge` and `review` the wrapper puts the diff into the prompt; contents of untracked files are not included, agy reads them itself.
+- **No MCP tools**, in any mode.
+- **A shell only in `write` runs on macOS**, inside agy's terminal sandbox: it may build and test, but writes only in the workspace and temp folders, has **no network** and cannot change `.git` (no commit, no package install). Tests that need the network or write elsewhere are yours. Do not ask it to leave the sandbox: that ends the run without an answer. If a tool installed in the home folder is "not permitted", set `SIDEKICKS_AGY_READ=/its/folder`. `SIDEKICKS_AGY_SHELL=0` turns the shell off; `1` turns it on elsewhere (untried).
+- On Linux and Windows `write` runs have no shell: they only read and edit files, and every build, test and command is yours. Say so in the task.
+- `read`, `audit`, `challenge` and `review` have no shell anywhere and also deny file writes. For `challenge` and `review` the wrapper puts the diff into the prompt; contents of untracked files are not included, agy reads them itself.
 - `review` is a prompt written by the wrapper (agy has no built-in review); its result is in `out<n>.md`.
 - `done` shows `denied=<tools>` when agy was refused a tool. Check what is missing from the result.
 - Model names come from `agy models` (for example an id ending in `-high`). Defaults come from `SIDEKICKS_AGY_MODEL` / `SIDEKICKS_AGY_EFFORT`.

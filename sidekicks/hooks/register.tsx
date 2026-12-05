@@ -29,6 +29,45 @@ export const RUNS_SCRIPT = [
   'done',
 ].join('\n')
 
+// The desktop app starts without the login shell's PATH, so the CLIs would look missing.
+export const DOCTOR_SCRIPT =
+  'PATH="$PATH:$("${SHELL:-/bin/zsh}" -lc \'printf %s "$PATH"\' 2>/dev/null </dev/null):/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"; ' +
+  'exec bash "$1" doctor'
+// How long the toast about missing dependencies stays.
+const NEEDS_MS = 30 * 1000
+const NEEDS: Record<string, string> = {
+  git: 'git kurulu değil',
+  agent: 'Codex ya da Antigravity (agy) kurulu değil: npm install -g @openai/codex',
+  'codex-flags': 'Codex eski: güncelle',
+  'codex-login': 'Codex girişi yapılmamış: codex login',
+  'default-agent': 'Codex yok: kur ya da SIDEKICKS_AGENT=agy ayarla',
+  'agy-flags': 'agy eski: agy update',
+  jq: 'agy için jq gerekli: brew install jq',
+}
+
+// The ids the wrapper's doctor reports as missing or in need of attention.
+export function needs(output: string) {
+  return [...output.matchAll(/^(?:missing|warn) ([a-z-]+):/gm)].map(match => match[1] ?? '')
+}
+
+// Said when a session starts, once for each set of things that are missing:
+// a plugin has no install step in which it could be said.
+async function check($: EngineInterface) {
+  try {
+    // Where there is no /bin/sh (native Windows) this fails and nothing is said.
+    const run = await $.process.run(['/bin/sh', '-c', DOCTOR_SCRIPT, 'sh', `${$.plugin.root}/scripts/sidekicks.sh`], { timeoutMs: 30000 })
+    const ids = needs(run.stdout)
+    const found = ids.join(' ')
+    if (found === (((await $.store.get('needs')) as string | undefined) ?? '')) return
+    await $.store.set('needs', found)
+    if (!ids.length) return
+    const list = ids.map(id => NEEDS[id] ?? id).join(' · ')
+    $.ui.toast(`⚠️ Eksik var · ${list} · Ayrıntı: /sidekicks:setup`, { timeoutMs: NEEDS_MS })
+  } catch {
+    // The next session tries again.
+  }
+}
+
 export type Running = { name: string; seconds?: number }
 export type Finished = { name: string; agent: string; result: string }
 
@@ -130,6 +169,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     $.clock.every(EVERY_MS, () => void look($))
     void look($)
+    void check($)
 
     return next(e)
   })

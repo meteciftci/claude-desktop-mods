@@ -12,10 +12,13 @@
 #   sidekicks.sh diff      <name>                       what a worktree run changed: a summary, and the patch in .sidekicks-runs/<name>/land.patch
 #   sidekicks.sh land      <name>                       apply a worktree run's changes to the project (uncommitted) and remove its worktree
 #   sidekicks.sh tail      <name> [lines]               the latest events of a run, and how long ago it last wrote
+#   sidekicks.sh doctor                                 what is installed, and what is missing for the agents
 #   sidekicks.sh sweep                                  remove worktrees left behind although their commits are in the project (run and status do it too)
 #   sidekicks.sh status [<name>]                        running / finished / dead runs, with agent and time; details for one name
 #   sidekicks.sh cancel <name>                          stop a running job and the processes it started
 #   sidekicks.sh clean  <name>|--all                    delete the folder of a run that is not running (--all: every such run)
+# agy write runs get a shell in agy's sandbox on macOS; SIDEKICKS_AGY_SHELL=0|1 turns it off or on,
+#   SIDEKICKS_AGY_READ=/dir[:/dir] lets sandboxed commands read more of your home folder.
 # SIDEKICKS_SKIP_GIT_CHECK=1 lets Codex work in a folder that is not a git repository.
 # A task, focus or instruction given as @path is read from that file.
 set -euo pipefail
@@ -24,7 +27,7 @@ SCHEMA="$HERE/findings.schema.json"
 ROOT="${SIDEKICKS_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"; cd "$ROOT"
 AGENT=""; MODEL=""; EFFORT=""; WORKTREE=""; RUNS="$ROOT/.sidekicks-runs"
 WORK="$ROOT"   # where the agent works: the project, or the run's own worktree
-usage() { sed -n 2,20p "$0" >&2; exit 2; }
+usage() { sed -n 2,23p "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     -a|--agent)  [ $# -ge 2 ] || usage; AGENT="$2"; shift 2;;
@@ -259,14 +262,42 @@ agy_job() { # $1=dir $2=n $3=1 if structured output is expected, rest=agy comman
   if [ "$code" = 0 ] && { [ "$(printf '%s' "$res" | jq -r '.status // empty')" != SUCCESS ] || [ ! -s "$out" ]; }; then code=1; fi
   echo "exit=$code out=$out${denied:+ denied=$denied}$(wt_tidy "$d")" >"$d/done"
 }
+# agy can run commands in its own terminal sandbox: writes only in the workspace and temp folders, no network,
+# .git read-only. Only tried on macOS, so only there by default.
+agy_shell() { case "${SIDEKICKS_AGY_SHELL:-}" in 1) true;; 0) false;; *) [ "$(uname -s)" = Darwin ];; esac; }
+# The sandbox hides the home folder. Prints what is granted for reading: the toolchains installed there (their
+# program and library folders only, as what lies beside them can hold tokens), a worktree's repository and
+# SIDEKICKS_AGY_READ.
+agy_reads() {
+  local c p q bin top s
+  for c in node npm python3 pnpm yarn bun deno go cargo rustc java mvn gradle dotnet ruby flutter dart; do
+    p=$(command -v "$c" 2>/dev/null) || continue
+    for q in "$p" "$(realpath "$p" 2>/dev/null || true)"; do
+      case "$q" in "${HOME:?}"/*) ;; *) continue;; esac
+      bin=$(dirname "$q"); [ "$bin" != "$HOME" ] || continue
+      echo "$bin"
+      [ "$(basename "$bin")" = bin ] || continue
+      top=$(dirname "$bin"); [ "$top" != "$HOME" ] || continue
+      for s in lib libexec include; do [ ! -d "$top/$s" ] || echo "$top/$s"; done
+    done
+  done
+  [ "$WORK" = "$ROOT" ] || (cd "$WORK" && cd "$(git rev-parse --git-common-dir)" && pwd) 2>/dev/null || true
+  printf '%s\n' "${SIDEKICKS_AGY_READ:-}" | tr ':' '\n'
+}
 agy_start() { # $1=dir $2=write|read $3=schema path or "" $4=prompt $5=session id or ""
   local d="$1" n; n=$(find "$d" -maxdepth 1 -name 'events*.jsonl' | wc -l | tr -d ' ')
   local deny='"command(*)","mcp(*)"' note="You cannot run shell commands; use your file reading and search tools. Do not try to build or test."
   local a=(agy -p= --input-format stream-json --output-format stream-json --add-dir "$WORK" --settings "$d/settings$n.json")
-  if [ "$2" = write ]; then a+=(--mode accept-edits)
-  else deny="\"write_file(*)\",$deny"; note="$note This is a read-only task: do not create or change any file."; fi
-  # Deny rules are what enforce the mode: in print mode --add-dir allows writes, and command allow rules also pass chained commands.
-  echo "{\"permissions\":{\"deny\":[$deny]}}" >"$d/settings$n.json"
+  if [ "$2" = write ] && agy_shell; then
+    a+=(--mode accept-edits --sandbox)
+    note="You can run shell commands, for example to build and test. They run in a sandbox: they can write only inside the workspace and temporary folders, have no network, and cannot change .git, so do not commit or install packages. Never ask to run a command outside the sandbox: it is refused and ends your run without an answer. Say in your report if the sandbox stopped a command."
+    agy_reads | jq -Rsc '{enableTerminalSandbox:true,toolPermission:"proceed-in-sandbox",permissions:{deny:["mcp(*)"],allow:(split("\n")|map(select(length>0))|unique|map("read_file(\(.))"))}}' >"$d/settings$n.json"
+  else
+    if [ "$2" = write ]; then a+=(--mode accept-edits)
+    else deny="\"write_file(*)\",$deny"; note="$note This is a read-only task: do not create or change any file."; fi
+    # Deny rules are what enforce the mode: in print mode --add-dir allows writes, and command allow rules also pass chained commands.
+    echo "{\"permissions\":{\"deny\":[$deny]}}" >"$d/settings$n.json"
+  fi
   [ -n "$3" ] && a+=(--json-schema "$3")
   [ -n "${5:-}" ] && a+=(--conversation "$5")
   printf '%s\n\n%s' "$note" "$4" | jq -Rsc '{event:"user",message:{content:.}}' >"$d/prompt$n.jsonl"
@@ -306,8 +337,40 @@ structured() { # $1=dir $2=prompt: read-only run with findings.schema.json outpu
   if [ "$AGENT" = agy ]; then agy_start "$1" read "$SCHEMA" "$2"
   else start "$1" codex exec -C "$ROOT" ${CHECK[@]+"${CHECK[@]}"} ${OPTS[@]+"${OPTS[@]}"} -s read-only --json --output-schema "$SCHEMA" "$2"; fi
 }
+# One line each: "ok|info|warn|missing <id>: <text>". Exits 1 when something is missing.
+say() { printf '%s %s: %s\n' "$1" "$2" "$3"; [ "$1" != missing ] || BAD=1; }
+lists() { # $1=help text, rest=words it must contain: prints those it does not
+  local help="$1" w; shift
+  for w in "$@"; do case "$help" in *"$w"*) ;; *) printf '%s ' "$w";; esac; done
+}
+doctor() {
+  BAD=0; local v lack codex="" agy=""
+  command -v codex >/dev/null && codex=1; command -v agy >/dev/null && agy=1
+  if command -v git >/dev/null; then say ok git "$(git --version)"; else say missing git "git is not installed"; fi
+  [ -n "$codex$agy" ] || say missing agent "neither codex nor agy is on PATH; install Codex with: npm install -g @openai/codex"
+  if [ -n "$codex" ]; then
+    v=$(codex --version </dev/null 2>&1 | tail -n 1) || v="version unknown"
+    lack=$(lists "$(codex exec --help </dev/null 2>&1)" --json --output-schema --sandbox resume)
+    if [ -n "$lack" ]; then say missing codex-flags "$v lacks: ${lack}(update Codex)"; else say ok codex "$v"; fi
+    if codex login status </dev/null >/dev/null 2>&1; then say ok codex-login "signed in"
+    else say missing codex-login "not signed in; run in your own terminal: codex login"; fi
+  elif [ -n "$agy" ]; then
+    if [ "${SIDEKICKS_AGENT:-}" = agy ]; then say info codex "not installed (agy is the default agent)"
+    else say warn default-agent "codex is not installed but is the default agent; set SIDEKICKS_AGENT=agy or install it"; fi
+  fi
+  if [ -n "$agy" ]; then
+    v=$(agy --version </dev/null 2>&1 | tail -n 1) || v="version unknown"
+    local want=(--input-format --output-format --json-schema --conversation --settings --add-dir --mode)
+    ! agy_shell || want+=(--sandbox)
+    lack=$(lists "$(agy --help </dev/null 2>&1)" "${want[@]}")
+    if [ -n "$lack" ]; then say missing agy-flags "agy $v lacks: ${lack}(update agy)"; else say ok agy "agy $v (sign-in not checked: agy models)"; fi
+    if command -v jq >/dev/null; then say ok jq "$(jq --version)"; else say missing jq "agy needs jq (macOS: brew install jq)"; fi
+  elif [ -n "$codex" ]; then say info agy "not installed (optional)"; fi
+  return "$BAD"
+}
 case "$cmd" in run|status) [ -L "$RUNS" ] || wt_sweep >&2;; esac
 case "$cmd" in
+  doctor) doctor;;
   sweep)  [ -L "$RUNS" ] || wt_sweep;;
   run)    [ $# -ge 3 ] || usage; sb=$(sandbox "$2"); task=$(text "$3"); valid "$1"
           [ -z "$WORKTREE" ] || [ "$2" = write ] || { echo "-w is for write runs" >&2; exit 2; }

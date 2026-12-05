@@ -19,7 +19,7 @@ Eklentinin Claude'a öğrettiği kural: işi yapan ile doğrulayan ayrı olsun. 
 - macOS, Linux veya WSL: bash ve git. Bir worktree işini, bu arada sizin de değiştirdiğiniz dosyalara uygulamak için git 2.40 ya da üstü gerekir.
 - Yerel Windows: Git for Windows ve PowerShell 7 ya da Windows ile gelen PowerShell 5.1.
 
-Kurulumdan sonra `/sidekicks:setup` bunların hepsini kontrol eder.
+Oturum açılınca eklenti bunları kontrol eder (macOS ve Linux) ve eksikleri bir bildirimle söyler: bir kez, sonra yalnızca liste değişirse. `/sidekicks:setup` kontrolün tamamını ve nasıl düzeltileceğini gösterir; `scripts/sidekicks.sh doctor` aynısını terminale yazar. Claude Code eklentilerinin ayrı bir kurulum adımı yoktur ve sizin yerinize hiçbir şey kurulmaz.
 
 ## Kurulum
 
@@ -47,7 +47,7 @@ claude plugin install sidekicks@desktop-mods
 /sidekicks:setup
 ```
 
-Codex kurulumunu (varsa `agy` kurulumunu da) doğrular ve Claude'un her seferinde istenmeden Codex kullanması için projenin `CLAUDE.md` dosyasına bir bölüm eklemeyi teklif eder.
+Nelerin kurulu ve oturumun açık olduğunu kontrol eder ve Claude'un her seferinde istenmeden Codex kullanması için projenin `CLAUDE.md` dosyasına bir bölüm eklemeyi teklif eder.
 
 ### Güncelleme ve kaldırma
 
@@ -101,8 +101,10 @@ Eklenti, `codex exec`, `codex exec resume`, `codex review` ve `agy` print modunu
 
 Varsayılan ajan Codex'tir. `agy` için bunu söylemeniz ("bu işi Antigravity'ye ver", "Gemini'den görüş al"), `-a agy` (Windows'ta `-Agent agy`) vermeniz ya da `SIDEKICKS_AGENT=agy` tanımlamanız yeterli. Komutlar, iş klasörleri ve bulgu biçimi aynıdır; `resume` işi oluşturan ajanla devam eder. Sınırları ise farklıdır:
 
-- agy'ye **shell ve MCP araçları verilmez**. `write` işlerinde yalnız dosya okuyup düzenleyebilir; `audit`, `challenge`, `review` ve `read` işlerinde dosya da yazamaz. Betik bunu yalnız o iş için verilen bir ayar dosyasındaki yasak (deny) kurallarıyla uygular; kendi agy ayarlarınız değişmez. `--dangerously-skip-permissions` hiç kullanılmaz.
-- agy git çalıştıramadığı için `challenge` ve `review` işlerinde diff'i betik prompt'a ekler.
+- **MCP araçları** hiçbir modda verilmez; shell de yalnız macOS'taki `write` işlerinde vardır. `audit`, `challenge`, `review` ve `read` işlerinde dosya da yazamaz. Betik bunu yalnız o iş için verilen bir ayar dosyasıyla yapar; kendi agy ayarlarınız değişmez. `--dangerously-skip-permissions` hiç kullanılmaz.
+- **macOS'taki shell**, agy'nin terminal sandbox'ında çalışır (`--sandbox`); böylece agy kendi işini derleyip test edebilir. agy 1.5.21 ile denendi: komutlar projeye (ya da işin worktree'sine) ve `/tmp`'ye yazabildi; ana klasörün başka yerine yazma, oradan ve `~/.config`'ten okuma, ağ ve `.git`'e yazma reddedildi. Projedeki dosyalar, `.env` dahil, okunabilir. Sandbox dışında komut çalıştırma isteği reddedilir ve iş yanıtsız biter. Kendi agy ayarlarınızdaki komut izin (allow) kuralları geçerli kalır ve o komutları sandbox dışına çıkarabilir.
+- Sandbox ana klasörü gizlediği için betik, orada kurulu yaygın araçların `bin`, `lib`, `libexec` ve `include` klasörlerine ve worktree'nin deposuna okuma izni verir. Başkalarını `SIDEKICKS_AGY_READ=/klasör[:/klasör]` ile ekleyin. `SIDEKICKS_AGY_SHELL=0` shell'i kapatır; `1` Linux ya da Windows'ta açar, bu denenmedi.
+- Shell'i olmayan `challenge` ve `review` işlerinde diff'i betik prompt'a ekler.
 - `review`, betiğin yazdığı bir prompt kullanır; sonucu `out<n>.md` dosyasındadır.
 - agy, bir aracı reddedilse de 0 koduyla çıkar. Betik sonuç yoksa bunu hata sayar, reddedilen araçları `done` içinde `denied=` olarak yazar.
 
@@ -145,9 +147,10 @@ Codex yalnızca bir git deposunda (ya da güvendiği bir klasörde) çalışır.
 
 ## Eklenti ne çalıştırır, ne gönderir
 
-- Eklentinin MCP sunucusu ya da kendine ait ağ kodu yoktur. Tek hooks modülü, biten işleri duyurmak için `.sidekicks-runs/` klasörünü 10 saniyede bir küçük bir `/bin/sh` betiğiyle okur; geri kalan her şey yalnızca Claude betiği çağırdığında çalışır.
+- Eklentinin MCP sunucusu ya da kendine ait ağ kodu yoktur. Tek hooks modülü, biten işleri duyurmak için `.sidekicks-runs/` klasörünü 10 saniyede bir küçük bir `/bin/sh` betiğiyle okur; oturum açılınca da betiğin `doctor` komutunu (sürümler ve `codex login status`) çalıştırır. Geri kalan her şey yalnızca Claude betiği çağırdığında çalışır.
 - Betik, bilgisayarınızda kurulu `codex` komutunu proje klasörünüzde çalıştırır. Codex, görev metnini ve okuduğu kodu kendi Codex hesabınız üzerinden OpenAI'a gönderir; kendiniz çalıştırdığınızda olduğu gibi.
 - `-a agy` ile görev metni ve okunan kod, bunun yerine kendi Antigravity hesabınız üzerinden Google'a gider (seçtiğiniz modelin sağlayıcısına da, agy bunu nasıl yönetiyorsa öyle).
+- `-a agy` ile macOS'taki `write` işleri yukarıda anlatılan sandbox içinde komut çalıştırabilir; komut çıktıları da Google'a gider.
 - Codex'te `write` işleri Codex'in `workspace-write` kum havuzunu kullanır ve projedeki dosyaları değiştirebilir. `audit`, `challenge` ve `read` işleri `read-only` kum havuzunu kullanır.
 - Eklentinin yazdığı tek dosyalar projenizdeki `.sidekicks-runs/` altındadır.
 

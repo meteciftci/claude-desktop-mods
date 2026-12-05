@@ -9,10 +9,13 @@
 #   sidekicks.ps1 diff      <name>                       what a worktree run changed: a summary, and the patch in .sidekicks-runs\<name>\land.patch
 #   sidekicks.ps1 land      <name>                       apply a worktree run's changes to the project (uncommitted) and remove its worktree
 #   sidekicks.ps1 tail      <name> [lines]               the latest events of a run, and how long ago it last wrote
+#   sidekicks.ps1 doctor                                 what is installed, and what is missing for the agents
 #   sidekicks.ps1 sweep                                  remove worktrees left behind although their commits are in the project (run and status do it too)
 #   sidekicks.ps1 status [<name>]                        running / finished / dead runs, with agent and time; details for one name
 #   sidekicks.ps1 cancel    <name>                       stop a running job and the processes it started
 #   sidekicks.ps1 clean     <name>|--all                 delete the folder of a run that is not running (--all: every such run)
+#   agy write runs get a shell in agy's sandbox on macOS; SIDEKICKS_AGY_SHELL=0|1 turns it off or on,
+#     SIDEKICKS_AGY_READ=/dir[:/dir] lets sandboxed commands read more of your home folder.
 #   SIDEKICKS_SKIP_GIT_CHECK=1 lets Codex work in a folder that is not a git repository.
 #   Optional on any command: -Agent codex|agy (default: SIDEKICKS_AGENT, else codex), -Model <model> -Effort <level>
 #     model/effort defaults: SIDEKICKS_MODEL / SIDEKICKS_EFFORT (codex), SIDEKICKS_AGY_MODEL / SIDEKICKS_AGY_EFFORT (agy), else the CLI's own
@@ -320,16 +323,66 @@ function Start-CodexJob([string]$Dir, [string[]]$CodexArgs, [string]$Prompt) {
   Write-Output "started: $Dir ($Label, output $(Join-Path $Dir "out$n.md"))"
 }
 
+# agy can run commands in its own terminal sandbox: writes only in the workspace and temp folders, no network,
+# .git read-only. Only tried on macOS, so only there by default.
+function Test-AgyShell {
+  if ($env:SIDEKICKS_AGY_SHELL -eq '1') { return $true }
+  if ($env:SIDEKICKS_AGY_SHELL -eq '0') { return $false }
+  return [bool]$IsMacOS
+}
+
+# The sandbox hides the home folder. Returns what is granted for reading: the toolchains installed there (their
+# program and library folders only, as what lies beside them can hold tokens), a worktree's repository and
+# SIDEKICKS_AGY_READ.
+function Get-AgyReads {
+  $reads = @()
+  $userHome = [Environment]::GetEnvironmentVariable('HOME')
+  if (-not $userHome) { $userHome = $env:USERPROFILE }
+  foreach ($c in @('node', 'npm', 'python3', 'pnpm', 'yarn', 'bun', 'deno', 'go', 'cargo', 'rustc', 'java', 'mvn', 'gradle', 'dotnet', 'ruby', 'flutter', 'dart')) {
+    $found = @(Get-Command $c -CommandType Application -ErrorAction SilentlyContinue)
+    if (-not $found.Count) { continue }
+    $paths = @($found[0].Source)
+    if (Get-Command realpath -CommandType Application -ErrorAction SilentlyContinue) { $paths += @(& realpath $found[0].Source 2>$null) }
+    foreach ($q in $paths) {
+      if (-not $userHome -or -not $q -or -not $q.StartsWith($userHome + [System.IO.Path]::DirectorySeparatorChar)) { continue }
+      $bin = Split-Path $q -Parent
+      if ($bin -eq $userHome) { continue }
+      $reads += $bin
+      if ((Split-Path $bin -Leaf) -ne 'bin') { continue }
+      $top = Split-Path $bin -Parent
+      if ($top -eq $userHome) { continue }
+      foreach ($s in @('lib', 'libexec', 'include')) { $p = Join-Path $top $s; if (Test-Path $p -PathType Container) { $reads += $p } }
+    }
+  }
+  if ($script:Work -ne $Root) {
+    $common = (& git -C $script:Work rev-parse --git-common-dir 2>$null)
+    if ($common) {
+      if (-not [System.IO.Path]::IsPathRooted($common)) { $common = Join-Path $script:Work $common }
+      $reads += (Resolve-Path $common).Path
+    }
+  }
+  if ($env:SIDEKICKS_AGY_READ) { $reads += $env:SIDEKICKS_AGY_READ.Split([System.IO.Path]::PathSeparator) }
+  return @($reads | Where-Object { $_ } | Sort-Object -Unique)
+}
+
 function Start-AgyJob([string]$Dir, [string]$Mode, [string]$SchemaPath, [string]$Prompt, [string]$Sid) {
   $n = @(Get-ChildItem -Path $Dir -Filter 'events*.jsonl' -ErrorAction SilentlyContinue).Count
   $deny = @('command(*)', 'mcp(*)')
   $note = 'You cannot run shell commands; use your file reading and search tools. Do not try to build or test.'
   $settings = Join-Path $Dir "settings$n.json"
   $a = @('-p=', '--input-format', 'stream-json', '--output-format', 'stream-json', '--add-dir', $script:Work, '--settings', $settings)
-  if ($Mode -eq 'write') { $a += @('--mode', 'accept-edits') }
-  else { $deny = @('write_file(*)') + $deny; $note = "$note This is a read-only task: do not create or change any file." }
-  # Deny rules are what enforce the mode: in print mode --add-dir allows writes, and command allow rules also pass chained commands.
-  [System.IO.File]::WriteAllText($settings, (ConvertTo-Json -Depth 4 -InputObject @{ permissions = @{ deny = $deny } }), $Utf8)
+  if ($Mode -eq 'write' -and (Test-AgyShell)) {
+    $a += @('--mode', 'accept-edits', '--sandbox')
+    $note = 'You can run shell commands, for example to build and test. They run in a sandbox: they can write only inside the workspace and temporary folders, have no network, and cannot change .git, so do not commit or install packages. Never ask to run a command outside the sandbox: it is refused and ends your run without an answer. Say in your report if the sandbox stopped a command.'
+    $allow = @(Get-AgyReads | ForEach-Object { "read_file($_)" })
+    $config = @{ enableTerminalSandbox = $true; toolPermission = 'proceed-in-sandbox'; permissions = @{ deny = @('mcp(*)'); allow = $allow } }
+  } else {
+    if ($Mode -eq 'write') { $a += @('--mode', 'accept-edits') }
+    else { $deny = @('write_file(*)') + $deny; $note = "$note This is a read-only task: do not create or change any file." }
+    # Deny rules are what enforce the mode: in print mode --add-dir allows writes, and command allow rules also pass chained commands.
+    $config = @{ permissions = @{ deny = $deny } }
+  }
+  [System.IO.File]::WriteAllText($settings, (ConvertTo-Json -Depth 4 -InputObject $config), $Utf8)
   if ($SchemaPath) { $a += @('--json-schema', $SchemaPath) }
   if ($Sid) { $a += @('--conversation', $Sid) }
   if ($Model) { $a += @('--model', $Model) }
@@ -391,6 +444,45 @@ function Start-Structured([string]$Dir, [string]$Prompt) {
 }
 
 if ($Cmd -in @('run', 'status')) { Clear-Landed | ForEach-Object { [Console]::Error.WriteLine($_) } }
+# One line each: "ok|info|warn|missing <id>: <text>". Exits 1 when something is missing.
+function Say([string]$Level, [string]$Id, [string]$What) {
+  Write-Output "${Level} ${Id}: $What"
+  if ($Level -eq 'missing') { $script:Bad = $true }
+}
+
+# The output of a native command as one text, and whether it succeeded; its error output never stops the script.
+function Probe([string]$File, [string[]]$ProbeArgs) {
+  $ErrorActionPreference = 'Continue'
+  try { $lines = @(& $File @ProbeArgs 2>&1 | ForEach-Object { "$_" }); $ok = $LASTEXITCODE -eq 0 } catch { $lines = @("$_"); $ok = $false }
+  return @{ Ok = $ok; Text = ($lines -join "`n"); Last = "$($lines | Select-Object -Last 1)" }
+}
+
+function Invoke-Doctor {
+  $codex = [bool](Get-Command codex -ErrorAction SilentlyContinue)
+  $agy = [bool](Get-Command agy -ErrorAction SilentlyContinue)
+  if (Get-Command git -ErrorAction SilentlyContinue) { Say ok git (Probe git @('--version')).Last } else { Say missing git 'git is not installed' }
+  if (-not $codex -and -not $agy) { Say missing agent 'neither codex nor agy is on PATH; install Codex with: npm install -g @openai/codex' }
+  if ($codex) {
+    $v = (Probe codex @('--version')).Last
+    $help = (Probe codex @('exec', '--help')).Text
+    $lack = @(@('--json', '--output-schema', '--sandbox', 'resume') | Where-Object { -not $help.Contains($_) })
+    if ($lack.Count) { Say missing codex-flags "$v lacks: $($lack -join ' ') (update Codex)" } else { Say ok codex $v }
+    if ((Probe codex @('login', 'status')).Ok) { Say ok codex-login 'signed in' }
+    else { Say missing codex-login 'not signed in; run in your own terminal: codex login' }
+  } elseif ($agy) {
+    if ($env:SIDEKICKS_AGENT -eq 'agy') { Say info codex 'not installed (agy is the default agent)' }
+    else { Say warn default-agent 'codex is not installed but is the default agent; set SIDEKICKS_AGENT=agy or install it' }
+  }
+  if ($agy) {
+    $v = (Probe agy @('--version')).Last
+    $help = (Probe agy @('--help')).Text
+    $want = @('--input-format', '--output-format', '--json-schema', '--conversation', '--settings', '--add-dir', '--mode')
+    if (Test-AgyShell) { $want += '--sandbox' }
+    $lack = @($want | Where-Object { -not $help.Contains($_) })
+    if ($lack.Count) { Say missing agy-flags "agy $v lacks: $($lack -join ' ') (update agy)" } else { Say ok agy "agy $v (sign-in not checked: agy models)" }
+  } elseif ($codex) { Say info agy 'not installed (optional)' }
+}
+
 try { switch ($Cmd) {
   'run' {
     $sb = Sandbox $Rest[0]; $task = Text $Rest[1]; Test-Name $Name
@@ -464,6 +556,7 @@ plainly in summary and leave findings empty. Write summary as a short ship / do-
     Wait-Launched $d
     Write-Output "started: $d ($Label, output $(Join-Path $d 'review.md'))"
   }
+  'doctor' { $script:Bad = $false; Invoke-Doctor; if ($script:Bad) { exit 1 } }
   'sweep' { Clear-Landed }
   'wait' {
     $d = Join-Path $Runs $Name
@@ -567,7 +660,7 @@ plainly in summary and leave findings empty. Write summary as a short ship / do-
       Unlock-Name
     }
   }
-  default { Get-Content $PSCommandPath -TotalCount 20 }
+  default { Get-Content $PSCommandPath -TotalCount 23 }
 } }
 finally {
   Unlock-Name

@@ -80,7 +80,7 @@ Install only the ones you want. Then start a new Claude Code session, or run `/r
 ### 6. Check
 
 - **ai-limits:** the band appears above the prompt within a few seconds. A tool whose row is missing is not installed, not signed in or not found; see [Troubleshooting](#troubleshooting).
-- **sidekicks:** in your project, type `/sidekicks:setup`. It checks the Codex and Antigravity installs and offers to add a short section to the project's `CLAUDE.md` so Claude uses them without being asked each time. Then try: *"Have Codex add a unit test for the parser, in its own worktree."*
+- **sidekicks:** when a session starts it says in a toast what is missing (Codex or `agy`, a sign-in, `jq`). In your project, type `/sidekicks:setup`: it shows the whole check and offers to add a short section to the project's `CLAUDE.md` so Claude uses them without being asked each time. Then try: *"Have Codex add a unit test for the parser, in its own worktree."*
 
 ### Linux and Windows
 
