@@ -15,8 +15,9 @@ Plugins for [Claude Code](https://claude.com/claude-code) that make it easier to
 | - | - |
 | [ai-limits](ai-limits/) | Shows what is left of the 5-hour and weekly limits of Claude, Codex and Gemini as a band above the Claude Code prompt, read straight from each tool's own CLI. Lists running sidekicks jobs and notifies you when a limit runs low. |
 | [sidekicks](sidekicks/) | Runs the Codex CLI or the Antigravity CLI (`agy`) as a background helper agent: delegate tasks to named parallel sessions, resume them with context, and get independent audits and adversarial reviews as structured findings. Write jobs can work in a git worktree of their own, which is removed again when the work is landed. A toast and a chime tell you when a job ends. |
+| [grill](grill/) | Stress-tests a plan: Claude interviews you with its question dialog, with described options and a recommendation, a decision map, a written decision record and an optional second opinion from Codex or Antigravity. |
 
-The two work on their own, and better together: with both installed, the band shows which sidekicks jobs are running, so you can see at a glance which tool still has room before you hand it the next task.
+ai-limits and sidekicks work on their own, and better together: with both installed, the band shows which sidekicks jobs are running, so you can see at a glance which tool still has room before you hand it the next task.
 
 ## Setup from scratch
 
@@ -73,6 +74,7 @@ brew install jq git
 claude plugin marketplace add meteciftci/claude-desktop-mods
 claude plugin install ai-limits@desktop-mods
 claude plugin install sidekicks@desktop-mods
+claude plugin install grill@desktop-mods
 ```
 
 Install only the ones you want. Then start a new Claude Code session, or run `/reload-plugins` in an open one.
@@ -130,16 +132,17 @@ claude plugin marketplace remove desktop-mods
 
 ## Privacy
 
-- Neither plugin has a server or network code of its own. They run the CLIs you installed, under your own accounts.
+- No plugin has a server or network code of its own. They run the CLIs you installed, under your own accounts.
 - ai-limits reads usage figures only. It keeps the last reading in Claude Code's plugin storage on your computer, so the band can show it right away in the next session.
 - sidekicks sends your task text and the code the agent reads to the provider of the agent you choose (OpenAI for Codex, Google for Antigravity), as the CLI does when you run it yourself. Everything it writes stays under `.sidekicks-runs/` in your project, which git ignores.
 
 ## Repository layout
 
 ```
-.claude-plugin/marketplace.json   the marketplace: lists both plugins
+.claude-plugin/marketplace.json   the marketplace: lists the plugins
 ai-limits/                        the limits band (a Claude Code hooks module in TypeScript)
 sidekicks/                        the helper-agent plugin (skills, bash and PowerShell wrappers, finished-job notice)
+grill/                            the plan interview (a single skill)
 .github/workflows/test.yml        tests on every push
 ```
 
@@ -152,6 +155,7 @@ bash sidekicks/tests/run.sh        # both wrappers, against stand-ins for codex 
 claude plugin test ai-limits       # the band, against a simulated Claude Code engine
 claude plugin validate ai-limits
 claude plugin test sidekicks       # the finished-job notice
+claude plugin validate grill
 ```
 
 None of them needs an account or uses any quota. GitHub Actions runs them on Ubuntu and macOS for every push.

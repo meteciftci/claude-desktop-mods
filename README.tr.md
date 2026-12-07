@@ -15,8 +15,9 @@
 | - | - |
 | [ai-limits](ai-limits/) | Claude, Codex ve Gemini'nin 5 saatlik ve haftalık limitlerinden kalanı Claude Code'da mesaj kutusunun üstünde bir şerit olarak gösterir; değerleri doğrudan her aracın kendi CLI'ından okur. Çalışan sidekicks işlerini listeler, bir limit azalınca bildirim gönderir. |
 | [sidekicks](sidekicks/) | Codex CLI'ı ya da Antigravity CLI'ı (`agy`) arka planda yardımcı ajan olarak çalıştırır: adlandırılmış paralel oturumlara iş verin, bağlamı koruyarak sürdürün, bağımsız denetimleri ve çürütme incelemelerini yapılandırılmış bulgular olarak alın. Yazma işleri kendi git worktree'lerinde çalışabilir; iş projeye alınınca worktree silinir. Bir iş bitince bildirim ve kısa bir sesle haber verir. |
+| [grill](grill/) | Planınızı sorgular: Claude kendi soru penceresiyle sorar; açıklamalı seçenekler, önerilen cevap, karar haritası, karar belgesi ve isteğe bağlı olarak Codex ya da Antigravity'den ikinci görüş. |
 
-İkisi ayrı ayrı çalışır, birlikte daha kullanışlıdır: ikisi de kuruluysa şerit hangi sidekicks işinin çalıştığını gösterir; sıradaki işi vermeden önce hangi aracın limitinin yettiğini bir bakışta görürsünüz.
+ai-limits ve sidekicks ayrı ayrı çalışır, birlikte daha kullanışlıdır: ikisi de kuruluysa şerit hangi sidekicks işinin çalıştığını gösterir; sıradaki işi vermeden önce hangi aracın limitinin yettiğini bir bakışta görürsünüz.
 
 ## Sıfırdan kurulum
 
@@ -73,6 +74,7 @@ brew install jq git
 claude plugin marketplace add meteciftci/claude-desktop-mods
 claude plugin install ai-limits@desktop-mods
 claude plugin install sidekicks@desktop-mods
+claude plugin install grill@desktop-mods
 ```
 
 Yalnızca istediklerinizi kurun. Ardından yeni bir Claude Code oturumu açın ya da açık oturumda `/reload-plugins` çalıştırın.
@@ -130,16 +132,17 @@ claude plugin marketplace remove desktop-mods
 
 ## Gizlilik
 
-- İki eklentinin de kendine ait bir sunucusu ya da ağ kodu yoktur. Sizin kurduğunuz CLI'ları kendi hesaplarınızla çalıştırırlar.
+- Hiçbir eklentinin kendine ait bir sunucusu ya da ağ kodu yoktur. Sizin kurduğunuz CLI'ları kendi hesaplarınızla çalıştırırlar.
 - ai-limits yalnızca kullanım oranlarını okur. Bir sonraki oturumda şerit hemen görünsün diye son okumayı bilgisayarınızda Claude Code'un eklenti deposunda tutar.
 - sidekicks görev metnini ve ajanın okuduğu kodu seçtiğiniz ajanın sağlayıcısına (Codex için OpenAI, Antigravity için Google) gönderir; CLI'ı kendiniz çalıştırdığınızda olduğu gibi. Yazdığı her şey projenizde git'in yok saydığı `.sidekicks-runs/` altında kalır.
 
 ## Depo düzeni
 
 ```
-.claude-plugin/marketplace.json   eklenti kaynağı: iki eklentiyi listeler
+.claude-plugin/marketplace.json   eklenti kaynağı: eklentileri listeler
 ai-limits/                        limit şeridi (TypeScript ile yazılmış bir Claude Code hooks modülü)
 sidekicks/                        yardımcı ajan eklentisi (skill'ler, bash ve PowerShell betikleri, biten iş bildirimi)
+grill/                            plan sorgusu (tek bir skill)
 .github/workflows/test.yml        her push'ta çalışan testler
 ```
 
@@ -152,6 +155,7 @@ bash sidekicks/tests/run.sh        # iki betik de, sahte codex ve agy ile
 claude plugin test ai-limits       # şerit, benzetilmiş bir Claude Code motoruna karşı
 claude plugin validate ai-limits
 claude plugin test sidekicks       # biten iş bildirimi
+claude plugin validate grill
 ```
 
 Hiçbiri hesap gerektirmez, kota harcamaz. GitHub Actions her push'ta bunları Ubuntu ve macOS üzerinde çalıştırır.

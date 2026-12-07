@@ -3,7 +3,7 @@
   "owner": {
     "name": "Mete"
   },
-  "description": "Claude Code eklentileri: AI limit şeridi ve Codex/Antigravity yardımcı ajanları",
+  "description": "Claude Code eklentileri: AI limit şeridi, Codex/Antigravity yardımcı ajanları ve plan sorgusu",
   "plugins": [
     {
       "name": "ai-limits",
@@ -14,6 +14,11 @@
       "name": "sidekicks",
       "source": "./sidekicks",
       "description": "Use the OpenAI Codex CLI or the Google Antigravity CLI as a background sidekick from Claude Code: delegate, resume, audit and challenge."
+    },
+    {
+      "name": "grill",
+      "source": "./grill",
+      "description": "Planını Claude'un soru penceresiyle sorgular: açıklamalı seçenekler, önerilen cevap, karar haritası ve karar belgesi"
     }
   ]
 }

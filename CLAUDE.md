@@ -1,9 +1,10 @@
 # claude-desktop-mods
 
-A Claude Code plugin marketplace (`desktop-mods`) with two plugins:
+A Claude Code plugin marketplace (`desktop-mods`) with three plugins:
 
 - `ai-limits/`: a hooks module that draws a band above the prompt with what is left of the Claude, Codex and Gemini limits.
 - `sidekicks/`: skills and bash / PowerShell wrappers that run the Codex CLI or the Antigravity CLI (`agy`) as background agents, plus a hooks module for finished-job notices and left-behind worktrees.
+- `grill/`: a single skill that interviews the person about a plan with the AskUserQuestion dialog. Keep it code-free: a card above the prompt (one message per answer), the visualize HTML form (it can only fill the message box, not send) and a hooks-module form under the reply (looked poor) were each tried and dropped.
 
 ## Versioning
 
@@ -19,6 +20,7 @@ claude plugin validate ai-limits
 claude plugin test ai-limits
 claude plugin validate sidekicks
 claude plugin test sidekicks
+claude plugin validate grill
 ```
 
 If `claude` is not on `PATH`, use `/opt/homebrew/bin/claude`. GitHub Actions runs the same checks on every push.
@@ -41,4 +43,5 @@ After a push, the installed plugins are updated with:
 claude plugin marketplace update desktop-mods
 claude plugin update ai-limits@desktop-mods
 claude plugin update sidekicks@desktop-mods
+claude plugin update grill@desktop-mods
 ```
