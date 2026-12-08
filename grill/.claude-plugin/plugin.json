@@ -1,14 +1,20 @@
 {
   "name": "grill",
   "displayName": "Grill",
-  "version": "0.1.0",
-  "description": "Stress-test a plan or design: Claude interviews you with its question dialog, each question with options and a recommendation, and writes down the decisions.",
+  "version": "0.2.0",
+  "description": "Stress-tests a plan before you build it. Use: /grill:me <topic> [quick|deep|relentless], or say \"grill me\" / \"planımı sorgula\".",
   "author": {
     "name": "meteciftci",
     "url": "https://github.com/meteciftci"
   },
   "license": "MIT",
-  "keywords": ["grill-me", "planning", "design-review", "decision-record", "interview"],
+  "keywords": [
+    "grill-me",
+    "planning",
+    "design-review",
+    "decision-record",
+    "interview"
+  ],
   "homepage": "https://github.com/meteciftci/claude-desktop-mods/tree/main/grill",
   "repository": "https://github.com/meteciftci/claude-desktop-mods"
 }

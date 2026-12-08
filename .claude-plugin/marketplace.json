@@ -3,22 +3,22 @@
   "owner": {
     "name": "Mete"
   },
-  "description": "Claude Code eklentileri: AI limit şeridi, Codex/Antigravity yardımcı ajanları ve plan sorgusu",
+  "description": "Claude Code plugins: an AI limits band, Codex/Antigravity helper agents and a plan interview",
   "plugins": [
     {
       "name": "ai-limits",
       "source": "./ai-limits",
-      "description": "Claude, Codex ve Gemini'nin 5 saatlik ve haftalık limitlerini mesaj kutusunun üstünde gösterir"
+      "description": "Shows what is left of the Claude, Codex and Gemini limits above the prompt. Use: /limits hides or shows it (/limitler when set to Turkish)."
     },
     {
       "name": "sidekicks",
       "source": "./sidekicks",
-      "description": "Use the OpenAI Codex CLI or the Google Antigravity CLI as a background sidekick from Claude Code: delegate, resume, audit and challenge."
+      "description": "Codex or Antigravity as a background helper agent. Use: say \"have Codex do this\", or /sidekicks:run, /sidekicks:review, /sidekicks:status."
     },
     {
       "name": "grill",
       "source": "./grill",
-      "description": "Planını Claude'un soru penceresiyle sorgular: açıklamalı seçenekler, önerilen cevap, karar haritası ve karar belgesi"
+      "description": "Stress-tests a plan before you build it. Use: /grill:me <topic> [quick|deep|relentless], or say \"grill me\" / \"planımı sorgula\"."
     }
   ]
 }

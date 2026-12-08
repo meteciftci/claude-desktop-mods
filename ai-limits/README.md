@@ -9,12 +9,12 @@ A band above the Claude Code prompt that shows what is **left** of the 5-hour an
   <img alt="The ai-limits band: Claude, Codex and Gemini rows with 5-hour and weekly bars, percentages left and time to reset, and a row of running agents" src="docs/band-light.svg">
 </picture>
 
-*Example values. The interface text is in Turkish: `5 saat` = 5 hours, `Hafta` = week, `sa`/`dk`/`g` = hours/minutes/days, `Ajanlar` = agents.*
+*Example values. The interface is in English, or in Turkish if you [choose it](#language).*
 
 ## What it shows
 
-- **One row per tool** that has data: a bar for the 5-hour window and one for the week. In the desktop app each bar is 100 small squares, one per percent left, which run out from the right as the limit is used; a terminal shows block characters. Squares and percentage go from green at 100% to red at 0%. Next to each one is the time until the window resets (`2sa 18dk`, `3g 23sa`). A window whose reset time has passed shows 100%.
-- **An `Ajanlar` (agents) row** when jobs started with the [sidekicks](../sidekicks/) plugin are running in the open project: name, agent and how long it has run. Up to three are listed, with `+N` for the rest.
+- **One row per tool** that has data: a bar for the 5-hour window and one for the week. In the desktop app each bar is 100 small squares, one per percent left, which run out from the right as the limit is used; a terminal shows block characters. Squares and percentage go from green at 100% to red at 0%. Next to each one is the time until the window resets (`2h 18m`, `3d 23h`). A window whose reset time has passed shows 100%.
+- **An `Agents` row** when jobs started with the [sidekicks](../sidekicks/) plugin are running in the open project: name, agent and how long it has run. Up to three are listed, with `+N` for the rest.
 
 Limits are read every 5 minutes, and the Claude limit also every time Claude Code reports usage. Running jobs are checked every 10 seconds.
 
@@ -43,7 +43,17 @@ Nothing else needs to be installed: each tool is asked directly.
 ## Controls
 
 - **↻** at the top right of the band reads every tool and the running jobs again right away, instead of waiting for the next 5-minute reading. It shows `…` while the reading is under way (the Codex reading takes about 6 seconds).
-- `/limitler` hides or shows the band. The choice is remembered across sessions.
+- `/limits` (`/limitler` in Turkish) hides or shows the band. The choice is remembered across sessions.
+
+## Language
+
+The plugin comes in English. For Turkish:
+
+```bash
+echo '{"language":"tr"}' | claude plugin configure ai-limits@desktop-mods --values-stdin
+```
+
+Run it with `"en"` to switch back. It can also be picked in the `/config` menu of `claude` in a terminal. Then start a new session or run `/reload-plugins`.
 
 ## Requirements
 

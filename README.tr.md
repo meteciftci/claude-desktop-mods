@@ -108,7 +108,7 @@ Başka bir şey kurmanız ya da açık tutmanız gerekmez: her araca 5 dakikada 
 
 | Sorun | Ne kontrol edilmeli |
 | - | - |
-| Şerit hiç yok | `/reload-plugins` çalıştırın ya da yeni oturum açın. `/limitler` şeridi açıp kapatır; gizlenmiş olabilir. |
+| Şerit hiç yok | `/reload-plugins` çalıştırın ya da yeni oturum açın. `/limits` (Türkçede `/limitler`) şeridi açıp kapatır; gizlenmiş olabilir. |
 | Codex satırı yok | `codex login status` oturumun açık olduğunu söylemeli. `codex login` çalıştırın. |
 | Gemini satırı yok | `agy -p /usage --output-format json`, içinde `groups` olan bir JSON yazmalı. Oturum açmak için bir kez `agy` çalıştırın. |
 | CLI kurulu ama bulunamıyor | Yeni bir terminalde `command -v codex agy` bir yol yazmalı. Kabuğunuz `PATH`'i yalnızca `.zshrc` içinde ayarlıyorsa o satırı `.zprofile` dosyasına taşıyın. |

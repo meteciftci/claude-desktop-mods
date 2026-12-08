@@ -1,7 +1,7 @@
 {
   "name": "ai-limits",
-  "version": "0.7.1",
-  "description": "Claude, Codex ve Gemini'nin 5 saatlik ve haftalık limitlerini mesaj kutusunun üstünde gösterir",
+  "version": "0.8.0",
+  "description": "Shows what is left of the Claude, Codex and Gemini limits above the prompt. Use: /limits hides or shows it (/limitler when set to Turkish).",
   "types": "./types/index.d.ts",
   "author": {
     "name": "meteciftci",
@@ -18,5 +18,17 @@
     "antigravity",
     "gemini",
     "status"
-  ]
+  ],
+  "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "Language",
+      "description": "Language of the messages: en or tr",
+      "options": [
+        "en",
+        "tr"
+      ],
+      "default": "en"
+    }
+  }
 }

@@ -19,9 +19,9 @@ Yeni oturum açın ya da `/reload-plugins` yazın.
 
 `/grill:me <plan>` yazın ya da düz cümleyle söyleyin: "… planımı sorgula", "bu konuda fikir alışverişi yapalım, derin olsun". Komut her zaman çalışır; düz cümle, Claude'un isteği tanımasına bağlıdır.
 
-**Derinliği** aynı mesajda söylersiniz: `hızlı`, `derin` (varsayılan) ya da `acımasız`. Örneğin `/grill:me yeni giriş ekranı, acımasız`. Bakış açısı da böyle: "güvenlik gözüyle".
+**Derinliği** aynı mesajda söylersiniz: `hızlı`, `derin` (varsayılan) ya da `acımasız`; İngilizcesi `quick`, `deep`, `relentless`. Örneğin `/grill:me yeni giriş ekranı, acımasız`. Bakış açısı da böyle: "güvenlik gözüyle".
 
-Her soruda kendi cevabınızı, `sen karar ver`, `sonra`, `harita` ya da `bitir` yazabilirsiniz.
+Her soruda kendi cevabınızı, `sen karar ver`, `sonra`, `harita` ya da `bitir` (`you decide`, `later`, `map`, `finish`) yazabilirsiniz. Sorular ve etiketler yazdığınız dilde gelir.
 
 ## Neler var
 

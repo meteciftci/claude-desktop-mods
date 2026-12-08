@@ -11,7 +11,7 @@ const settle = async () => {
 const RUNNING = 'R|parser|codex|1\nR|bakis|agy|\nR|uc|codex|\nD|eski|codex|exit=0 out=x\n'
 const LATER = 'R|bakis|agy|\nD|parser|codex|exit=0 out=x\nD|uc|codex|exit=1 out=x\nD|eski|codex|exit=0 out=x\n'
 
-test('a run seen running that ends gets a toast, one sound and a notification', async ($, on) => {
+test('a run seen running that ends gets a toast, one sound and a notification', { options: { language: 'tr' } }, async ($, on) => {
   const toasts: string[] = []
   const titles: string[] = []
   const played: string[] = []
@@ -57,7 +57,7 @@ test('a run seen running that ends gets a toast, one sound and a notification', 
   expect(toasts).toHaveLength(2)
 })
 
-test('a worktree left behind is swept, at most once a minute', async ($, on) => {
+test('a worktree left behind is swept, at most once a minute', { options: { language: 'tr' } }, async ($, on) => {
   const clock = mock.clock(on)
   const toasts: string[] = []
   let sweeps = 0
@@ -85,7 +85,7 @@ test('a worktree left behind is swept, at most once a minute', async ($, on) => 
   expect(sweeps).toBe(2)
 })
 
-test('what is missing is said at session start, once', async ($, on) => {
+test('what is missing is said at session start, once', { options: { language: 'tr' } }, async ($, on) => {
   mock.clock(on)
   mock.store(on)
   const toasts: string[] = []
@@ -115,10 +115,10 @@ test('runs are read as running or finished, and an ending is put in words', () =
   const { running, finished } = parseRuns(LATER, 0)
   expect(running.map(run => run.name)).toEqual(['bakis'])
   expect(finished.map(run => ending(run, 240).title)).toEqual([
-    'Sidekicks · parser bitti',
-    'Sidekicks · uc hatayla bitti',
-    'Sidekicks · eski bitti',
+    'Sidekicks · parser finished',
+    'Sidekicks · uc failed',
+    'Sidekicks · eski finished',
   ])
-  expect(ending({ name: 'w', agent: 'agy', result: 'exit=0 out=x worktree=/p/wt' }, 240).detail).toBe('Antigravity · 4 dk · worktree projeye alınmayı bekliyor')
-  expect(ending({ name: 'w', agent: 'codex', result: 'exit=130 out=x worktree=removed(no-changes)' }, undefined).toast).toBe('⏹ w iptal edildi · Codex')
+  expect(ending({ name: 'w', agent: 'agy', result: 'exit=0 out=x worktree=/p/wt' }, 240).detail).toBe('Antigravity · 4 m · worktree waiting to be landed')
+  expect(ending({ name: 'w', agent: 'codex', result: 'exit=130 out=x worktree=removed(no-changes)' }, undefined).toast).toBe('⏹ w cancelled · Codex')
 })

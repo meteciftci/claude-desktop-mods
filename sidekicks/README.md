@@ -57,6 +57,16 @@ claude plugin update sidekicks@desktop-mods
 claude plugin uninstall sidekicks@desktop-mods
 ```
 
+## Language
+
+The plugin comes in English. For Turkish:
+
+```bash
+echo '{"language":"tr"}' | claude plugin configure sidekicks@desktop-mods --values-stdin
+```
+
+Run it with `"en"` to switch back. It can also be picked in the `/config` menu of `claude` in a terminal. Then start a new session or run `/reload-plugins`.
+
 ## Commands
 
 You can type these, or just ask ("have Codex implement the parser while you write the tests", "get a second opinion on this diff") and Claude picks the right one.

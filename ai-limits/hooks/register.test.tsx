@@ -49,7 +49,7 @@ let codexUsed = 45
 const codex = () => CODEX.replace('"usedPercent":45', `"usedPercent":${codexUsed}`)
 const RUNS = 'R|parser|codex|1\nR|bakis|agy|\nR|uc|codex|\nR|dort|codex|\nD|eski|codex|exit=0 out=x\n'
 
-test('the band shows what is left of the six quotas, and warns once about a low one', async ($, on) => {
+test('the band shows what is left of the six quotas, and warns once about a low one', { options: { language: 'tr' } }, async ($, on) => {
   const stored = new Map<string, unknown>()
   const told: string[] = []
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -143,6 +143,40 @@ test('the band shows what is left of the six quotas, and warns once about a low 
   await band.unmount()
 })
 
+test('unless set otherwise the band and its command are in English', async ($, on) => {
+  const named: string[] = []
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', (_, e) => {
+    named.push(e.name)
+
+    return { value: { command: e.name } }
+  })
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>engine</Text>
+  })
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 12 }] } }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('clock.every', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: 0 }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await settle()
+  const band = await $.ui.mount({
+    plugin: 'ai-limits',
+    component: 'AbovePrompt',
+    surface: 'desktop',
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 8, bodyColumns: 100, scroll: { offset: 0, bodyRows: 7 }, view: {} },
+  })
+  for (const text of [/^5 hours$/, /^Week$/, /^88%$/, /^no data$/]) {
+    expect(await band.find({ type: 'Text', text })).toBeDefined()
+  }
+  expect(named).toEqual(['limits'])
+  await band.unmount()
+})
+
 test('agy usage keeps the Gemini group and drops an unused reset time', () => {
   const quota = parseGemini(`some banner\n${AGY}\n`)
   expect(Math.round(quota.week!.used)).toBe(32)
@@ -162,7 +196,7 @@ test('a bar is 100 squares, as many lit as percent left', () => {
 })
 
 test('a reset time is shown short', () => {
-  expect(until(new Date(45 * 60000).toISOString(), 0)).toBe('45dk')
-  expect(until(new Date(26 * HOUR + 60000).toISOString(), 0)).toBe('1g 2sa')
+  expect(until(new Date(45 * 60000).toISOString(), 0)).toBe('45m')
+  expect(until(new Date(26 * HOUR + 60000).toISOString(), 0)).toBe('1d 2h')
   expect(until(new Date(0).toISOString(), 1)).toBe('')
 })

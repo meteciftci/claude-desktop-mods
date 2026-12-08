@@ -28,7 +28,7 @@ If `claude` is not on `PATH`, use `/opt/homebrew/bin/claude`. GitHub Actions run
 ## Conventions
 
 - Commit messages are English Conventional Commits.
-- The interface text of the plugins is Turkish. Talk to the maintainer in Turkish.
+- The interface text of the plugins is English by default, with Turkish as a choice (the `language` option of `ai-limits` and `sidekicks`): add every string to both. Plugin descriptions are English. Talk to the maintainer in Turkish.
 - READMEs exist in English and Turkish (`README.md`, `README.tr.md`), at the root and in each plugin: change both.
 - `sidekicks.sh` and `sidekicks.ps1` (with `sidekicks-worker.ps1`) do the same things: change them together and cover both in `tests/run.sh`.
 - The script that lists agent runs is in both hooks modules, since an installed plugin cannot import from another.

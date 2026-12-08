@@ -7,10 +7,55 @@ const TOAST_MS = 15 * 1000
 const SWEEP_MS = 60 * 1000
 const AGENTS: Record<string, string> = { codex: 'Codex', agy: 'Antigravity' }
 const TONES = {
-  done: { mark: '✅', words: 'bitti', sound: 'sounds/done.wav' },
-  failed: { mark: '❌', words: 'hatayla bitti', sound: 'sounds/failed.wav' },
-  cancelled: { mark: '⏹', words: 'iptal edildi', sound: undefined },
+  done: { mark: '✅', sound: 'sounds/done.wav' },
+  failed: { mark: '❌', sound: 'sounds/failed.wav' },
+  cancelled: { mark: '⏹', sound: undefined },
 } as const
+
+// Everything the person reads, in the language the plugin is set to.
+const TEXT = {
+  en: {
+    done: 'finished',
+    failed: 'failed',
+    cancelled: 'cancelled',
+    waiting: 'worktree waiting to be landed',
+    second: 's',
+    minute: 'm',
+    hour: 'h',
+    missing: (list: string) => `⚠️ Something is missing · ${list} · Details: /sidekicks:setup`,
+    swept: (name: string) => `🧹 Removed the worktree of ${name}: its commits are in the project`,
+    needs: {
+      git: 'git is not installed',
+      agent: 'neither Codex nor Antigravity (agy) is installed: npm install -g @openai/codex',
+      'codex-flags': 'Codex is out of date: update it',
+      'codex-login': 'Codex is not signed in: codex login',
+      'default-agent': 'Codex is missing: install it or set SIDEKICKS_AGENT=agy',
+      'agy-flags': 'agy is out of date: agy update',
+      jq: 'agy needs jq: brew install jq',
+    } as Record<string, string>,
+  },
+  tr: {
+    done: 'bitti',
+    failed: 'hatayla bitti',
+    cancelled: 'iptal edildi',
+    waiting: 'worktree projeye alınmayı bekliyor',
+    second: 'sn',
+    minute: 'dk',
+    hour: 'sa',
+    missing: (list: string) => `⚠️ Eksik var · ${list} · Ayrıntı: /sidekicks:setup`,
+    swept: (name: string) => `🧹 ${name} worktree'si silindi: commit'leri projede`,
+    needs: {
+      git: 'git kurulu değil',
+      agent: 'Codex ya da Antigravity (agy) kurulu değil: npm install -g @openai/codex',
+      'codex-flags': 'Codex eski: güncelle',
+      'codex-login': 'Codex girişi yapılmamış: codex login',
+      'default-agent': 'Codex yok: kur ya da SIDEKICKS_AGENT=agy ayarla',
+      'agy-flags': 'agy eski: agy update',
+      jq: 'agy için jq gerekli: brew install jq',
+    } as Record<string, string>,
+  },
+}
+let words = TEXT.en
 
 // The runs of this project. A running one is "R|name|agent|started": no result
 // recorded yet and the recorded process is there. A finished one is
@@ -35,15 +80,6 @@ export const DOCTOR_SCRIPT =
   'exec bash "$1" doctor'
 // How long the toast about missing dependencies stays.
 const NEEDS_MS = 30 * 1000
-const NEEDS: Record<string, string> = {
-  git: 'git kurulu değil',
-  agent: 'Codex ya da Antigravity (agy) kurulu değil: npm install -g @openai/codex',
-  'codex-flags': 'Codex eski: güncelle',
-  'codex-login': 'Codex girişi yapılmamış: codex login',
-  'default-agent': 'Codex yok: kur ya da SIDEKICKS_AGENT=agy ayarla',
-  'agy-flags': 'agy eski: agy update',
-  jq: 'agy için jq gerekli: brew install jq',
-}
 
 // The ids the wrapper's doctor reports as missing or in need of attention.
 export function needs(output: string) {
@@ -61,8 +97,8 @@ async function check($: EngineInterface) {
     if (found === (((await $.store.get('needs')) as string | undefined) ?? '')) return
     await $.store.set('needs', found)
     if (!ids.length) return
-    const list = ids.map(id => NEEDS[id] ?? id).join(' · ')
-    $.ui.toast(`⚠️ Eksik var · ${list} · Ayrıntı: /sidekicks:setup`, { timeoutMs: NEEDS_MS })
+    const list = ids.map(id => words.needs[id] ?? id).join(' · ')
+    $.ui.toast(words.missing(list), { timeoutMs: NEEDS_MS })
   } catch {
     // The next session tries again.
   }
@@ -88,10 +124,11 @@ export function parseRuns(output: string, now: number): { running: Running[]; fi
 }
 
 export function span(seconds: number) {
-  if (seconds < 60) return `${seconds} sn`
+  const { second, minute, hour } = words
+  if (seconds < 60) return `${seconds} ${second}`
   const minutes = Math.floor(seconds / 60)
 
-  return minutes < 60 ? `${minutes} dk` : `${Math.floor(minutes / 60)} sa ${minutes % 60} dk`
+  return minutes < 60 ? `${minutes} ${minute}` : `${Math.floor(minutes / 60)} ${hour} ${minutes % 60} ${minute}`
 }
 
 // What is said about a run that ended.
@@ -101,8 +138,8 @@ export function ending(run: Finished, seconds: number | undefined) {
   const parts = [AGENTS[run.agent] ?? run.agent]
   if (seconds !== undefined) parts.push(span(seconds))
   if (tone === 'failed') parts.push(`exit=${code ?? '?'}`)
-  if (/ worktree=(?!removed)/.test(run.result)) parts.push('worktree projeye alınmayı bekliyor')
-  const headline = `${run.name} ${TONES[tone].words}`
+  if (/ worktree=(?!removed)/.test(run.result)) parts.push(words.waiting)
+  const headline = `${run.name} ${words[tone]}`
 
   return { tone, title: `Sidekicks · ${headline}`, detail: parts.join(' · '), toast: [`${TONES[tone].mark} ${headline}`, ...parts].join(' · ') }
 }
@@ -135,7 +172,7 @@ async function sweep($: EngineInterface, now: number) {
   swept = now
   const output = (await $.process.run(['bash', `${$.plugin.root}/scripts/sidekicks.sh`, 'sweep'], { timeoutMs: 60000 })).stdout
   for (const [, name] of output.matchAll(/^removed worktree: (\S+)/gm)) {
-    $.ui.toast(`🧹 ${name} worktree'si silindi: commit'leri projede`, { timeoutMs: TOAST_MS })
+    $.ui.toast(words.swept(name ?? ''), { timeoutMs: TOAST_MS })
   }
 }
 
@@ -165,7 +202,9 @@ async function look($: EngineInterface) {
   }
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  words = options.language === 'tr' ? TEXT.tr : TEXT.en
+
   on('session.start', async ($, e, next) => {
     $.clock.every(EVERY_MS, () => void look($))
     void look($)

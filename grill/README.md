@@ -19,9 +19,9 @@ Start a new session or run `/reload-plugins`.
 
 Type `/grill:me <plan>`, or just say it in any language: "grill me about …", "let's talk this idea through, go deep". The command always works; plain words rely on Claude recognising them.
 
-**Depth** goes in the same message: quick (`hızlı`), deep (`derin`, the default) or relentless (`acımasız`). For example `/grill:me the new login flow, acımasız`. A point of view works the same way: "from a security angle".
+**Depth** goes in the same message: `quick`, `deep` (the default) or `relentless`; in Turkish `hızlı`, `derin`, `acımasız`. For example `/grill:me the new login flow, relentless`. A point of view works the same way: "from a security angle".
 
-In any question you can type your own answer, `sen karar ver` (you decide), `sonra` (later), `harita` (map) or `bitir` (finish).
+In any question you can type your own answer, `you decide`, `later`, `map` or `finish` (`sen karar ver`, `sonra`, `harita`, `bitir`). Questions and labels come in the language you write in.
 
 ## What you get
 

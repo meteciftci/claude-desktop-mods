@@ -13,7 +13,7 @@ Claude Code'da mesaj kutusunun üstünde, Claude, Codex ve Gemini'nin 5 saatlik 
 
 ## Ne gösterir
 
-- Verisi olan **her araç için bir satır**: 5 saatlik dönem ve hafta için birer çubuk. Masaüstü uygulamasında her çubuk, kalan her yüzde için bir tane olmak üzere 100 küçük karedir; limit harcandıkça kareler sağdan eksilir. Terminalde blok karakterler görünür. Kareler ve yüzde, %100 kalanda yeşilden %0'da kırmızıya döner. Yanında dönemin yenilenmesine kalan süre yazar (`2sa 18dk`, `3g 23sa`). Yenilenme zamanı geçmiş bir dönem %100 görünür.
+- Verisi olan **her araç için bir satır**: 5 saatlik dönem ve hafta için birer çubuk. Masaüstü uygulamasında her çubuk, kalan her yüzde için bir tane olmak üzere 100 küçük karedir; limit harcandıkça kareler sağdan eksilir. Terminalde blok karakterler görünür. Kareler ve yüzde, %100 kalanda yeşilden %0'da kırmızıya döner. Yanında dönemin yenilenmesine kalan süre yazar (`2h 18m`, `3d 23h`; Türkçede `2sa 18dk`). Yenilenme zamanı geçmiş bir dönem %100 görünür.
 - Açık projede [sidekicks](../sidekicks/) eklentisiyle başlatılmış işler çalışıyorsa **`Ajanlar` satırı**: ad, ajan ve ne kadar süredir çalıştığı. En fazla üçü yazılır, kalanı `+N` olarak gösterilir.
 
 Limitler 5 dakikada bir okunur; Claude limiti ayrıca Claude Code her kullanım bildirdiğinde güncellenir. Çalışan işler 10 saniyede bir kontrol edilir.
@@ -43,7 +43,17 @@ Başka bir şey kurmanız gerekmez; her araca doğrudan sorulur.
 ## Kontroller
 
 - Şeridin sağ üst köşesindeki **↻**, bir sonraki 5 dakikalık okumayı beklemeden bütün araçları ve çalışan işleri hemen yeniden okur. Okuma sürerken `…` görünür (Codex okuması yaklaşık 6 saniye sürer).
-- `/limitler` şeridi gizler ya da gösterir. Tercih oturumlar arasında hatırlanır.
+- `/limits` (Türkçede `/limitler`) şeridi gizler ya da gösterir. Tercih oturumlar arasında hatırlanır.
+
+## Dil
+
+Eklenti İngilizce kurulur. Türkçe için:
+
+```bash
+echo '{"language":"tr"}' | claude plugin configure ai-limits@desktop-mods --values-stdin
+```
+
+İngilizceye dönmek için aynı komutu `"en"` ile çalıştırın. Terminaldeki `claude` içinde `/config` menüsünden de seçilebilir. Ardından yeni bir oturum açın ya da `/reload-plugins` yazın.
 
 ## Gerekenler
 

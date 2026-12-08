@@ -16,6 +16,49 @@ const TOOLS = [
 ] as const
 const NAMES: Record<keyof Limits, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' }
 
+// Everything the person reads, in the language the plugin is set to.
+const TEXT = {
+  en: {
+    command: 'Show or hide the limits band',
+    hidden: 'Limits band hidden.',
+    shown: 'Limits band shown.',
+    title: 'AI limits',
+    short: '5-hour',
+    week: 'weekly',
+    low: (window: string, left: number, wait: string) => `${left}% of the ${window} limit left${wait ? `, resets in ${wait}` : ''}`,
+    shortLabel: '5 hours',
+    weekLabel: 'Week',
+    agents: 'Agents',
+    noData: 'no data',
+    percent: (left: number) => `${left}%`,
+    left: (left: number) => `${left}% left`,
+    second: 's',
+    minute: 'm',
+    hour: 'h',
+    day: 'd',
+  },
+  tr: {
+    command: 'Limit şeridini gizle ya da göster',
+    hidden: 'Limit şeridi gizlendi.',
+    shown: 'Limit şeridi gösteriliyor.',
+    title: 'AI limitleri',
+    short: '5 saatlik',
+    week: 'haftalık',
+    low: (window: string, left: number, wait: string) => `${window} limitin %${left}'i kaldı${wait ? `, ${wait} sonra yenilenir` : ''}`,
+    shortLabel: '5 saat',
+    weekLabel: 'Hafta',
+    agents: 'Ajanlar',
+    noData: 'veri yok',
+    percent: (left: number) => `%${left}`,
+    left: (left: number) => `%${left} kaldı`,
+    second: 'sn',
+    minute: 'dk',
+    hour: 'sa',
+    day: 'g',
+  },
+}
+let words = TEXT.en
+
 const empty: Limits = { claude: {}, codex: {}, gemini: {} }
 const limits = atom({ plugin: 'ai-limits', key: 'limits' } as const, empty, {
   shape: 'limits-4',
@@ -161,7 +204,7 @@ async function warnNow($: EngineInterface, tool: keyof Limits, quota: Quota) {
   const warned = ((await $.store.get('warned')) as string[] | undefined) ?? []
   const kept = new Set<string>()
   const said: string[] = []
-  for (const [which, label] of [['short', '5 saatlik'], ['week', 'haftalık']] as const) {
+  for (const [which, label] of [['short', words.short], ['week', words.week]] as const) {
     const w = quota[which]
     if (!w) continue
     const id = `${tool}:${which}:${w.resetsAt ?? ''}`
@@ -170,11 +213,11 @@ async function warnNow($: EngineInterface, tool: keyof Limits, quota: Quota) {
     kept.add(id)
     if (warned.includes(id)) continue
     const wait = w.resetsAt ? until(w.resetsAt, now) : ''
-    said.push(`${label} limitin %${left}'i kaldı${wait ? `, ${wait} sonra yenilenir` : ''}`)
+    said.push(words.low(label, left, wait))
   }
   const others = warned.filter(id => !id.startsWith(`${tool}:`))
   await $.store.set('warned', [...others, ...kept])
-  if (said.length) await tell($, `${NAMES[tool]}: ${said.join('; ')}.`, 'AI limitleri')
+  if (said.length) await tell($, `${NAMES[tool]}: ${said.join('; ')}.`, words.title)
 }
 
 // A reading that misses a window keeps the one read before.
@@ -204,21 +247,23 @@ export function parseRuns(output: string, now: number): Run[] {
 }
 
 export function span(seconds: number) {
-  if (seconds < 60) return `${seconds} sn`
+  const { second, minute, hour } = words
+  if (seconds < 60) return `${seconds} ${second}`
   const minutes = Math.floor(seconds / 60)
 
-  return minutes < 60 ? `${minutes} dk` : `${Math.floor(minutes / 60)} sa ${minutes % 60} dk`
+  return minutes < 60 ? `${minutes} ${minute}` : `${Math.floor(minutes / 60)} ${hour} ${minutes % 60} ${minute}`
 }
 
-// Time to a reset, short: "45dk", "2sa 18dk", "3g 23sa"; empty once it has passed.
+// Time to a reset, short: "45m", "2h 18m", "3d 23h"; empty once it has passed.
 export function until(resetsAt: string, now: number) {
   const minutes = Math.ceil((Date.parse(resetsAt) - now) / 60000)
   if (!(minutes > 0)) return ''
-  if (minutes < 60) return `${minutes}dk`
+  const { minute, hour, day } = words
+  if (minutes < 60) return `${minutes}${minute}`
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}sa ${minutes % 60}dk`
+  if (hours < 24) return `${hours}${hour} ${minutes % 60}${minute}`
 
-  return `${Math.floor(hours / 24)}g ${hours % 24}sa`
+  return `${Math.floor(hours / 24)}${day} ${hours % 24}${hour}`
 }
 
 async function readRuns($: EngineInterface) {
@@ -307,12 +352,26 @@ function meter(ui: any, left: number) {
     return <Text color={shade(left)}>{'█'.repeat(full) + '░'.repeat(10 - full)}</Text>
   }
 
-  return <Svg source={barSvg(left)} alt={`%${left} kaldı`} width={124} height={15} />
+  return <Svg source={barSvg(left)} alt={words.left(left)} width={124} height={15} />
 }
 
-export const register: Register = on => {
+// Hides the band, or shows it again; the choice is kept.
+async function toggleBand($: EngineInterface) {
+  const hidden = (await $.store.get('isHidden')) !== true
+  await $.store.set('isHidden', hidden)
+  await update($, isHidden, () => hidden)
+  if (!hidden) void refresh($)
+
+  return { text: hidden ? words.hidden : words.shown }
+}
+
+export const register: Register = (on, options) => {
+  const isTurkish = options.language === 'tr'
+  words = isTurkish ? TEXT.tr : TEXT.en
+
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'limitler', description: 'Limit şeridini gizle ya da göster' })
+    if (isTurkish) await $.command.register({ name: 'limitler', description: words.command })
+    else await $.command.register({ name: 'limits', description: words.command })
     $.clock.every(EVERY_MS, () => void refresh($))
     $.clock.every(RUNS_EVERY_MS, () => void once('runs', () => readRuns($)))
     void refresh($)
@@ -321,14 +380,8 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'limitler' }, async $ => {
-    const hidden = (await $.store.get('isHidden')) !== true
-    await $.store.set('isHidden', hidden)
-    await update($, isHidden, () => hidden)
-    if (!hidden) void refresh($)
-
-    return { text: hidden ? 'Limit şeridi gizlendi.' : 'Limit şeridi gösteriliyor.' }
-  })
+  on('command.run', { command: 'limits' }, $ => toggleBand($))
+  on('command.run', { command: 'limitler' }, $ => toggleBand($))
 
   on('session.measure', async ($, e, next) => {
     await keep($, 'claude', claudeQuota(e.rateLimits))
@@ -354,11 +407,11 @@ export const register: Register = on => {
       return (
         <Box width={40} columnGap={1} alignItems="center">
           <Text dimColor>{label}</Text>
-          {w ? meter(ui, left) : <Text dimColor>veri yok</Text>}
+          {w ? meter(ui, left) : <Text dimColor>{words.noData}</Text>}
           {/* As wide as "%100" whatever the number, so the reset times line up. */}
           {w && (
             <Box key="left" width={5} flexShrink={0}>
-              <Text color={shade(left)}>%{left}</Text>
+              <Text color={shade(left)}>{words.percent(left)}</Text>
             </Box>
           )}
           {wait && <Text dimColor>{wait}</Text>}
@@ -373,14 +426,14 @@ export const register: Register = on => {
             <Box width={8}>
               <Text bold>{name}</Text>
             </Box>
-            {cell('5 saat', data[id].short)}
-            {cell('Hafta', data[id].week)}
+            {cell(words.shortLabel, data[id].short)}
+            {cell(words.weekLabel, data[id].week)}
           </Box>
         ))}
         {running.length > 0 && (
           <Box columnGap={2} alignItems="center">
             <Box width={8}>
-              <Text bold>Ajanlar</Text>
+              <Text bold>{words.agents}</Text>
             </Box>
             {running.slice(0, RUNS_SHOWN).map(run => (
               <Text>

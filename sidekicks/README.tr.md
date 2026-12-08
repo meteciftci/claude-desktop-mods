@@ -57,6 +57,16 @@ claude plugin update sidekicks@desktop-mods
 claude plugin uninstall sidekicks@desktop-mods
 ```
 
+## Dil
+
+Eklenti İngilizce kurulur. Türkçe için:
+
+```bash
+echo '{"language":"tr"}' | claude plugin configure sidekicks@desktop-mods --values-stdin
+```
+
+İngilizceye dönmek için aynı komutu `"en"` ile çalıştırın. Terminaldeki `claude` içinde `/config` menüsünden de seçilebilir. Ardından yeni bir oturum açın ya da `/reload-plugins` yazın.
+
 ## Komutlar
 
 Bunları yazabilir ya da doğrudan isteyebilirsiniz ("testleri sen yazarken ayrıştırıcıyı Codex'e yazdır", "bu değişiklik için ikinci bir görüş al"); Claude uygun olanı seçer.
