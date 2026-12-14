@@ -8,12 +8,6 @@ declare function setTimeout(done: () => void, ms: number): unknown
 const settle = async () => {
   for (let i = 0; i < 50; i++) await new Promise<void>(done => setTimeout(done, 2))
 }
-const LIMITLER = {
-  command: 'limitler',
-  args: '',
-  origin: { kind: 'composer' },
-  presentation: { isFullscreen: false, columns: 100 },
-} as const
 
 const CODEX = [
   '{"id":1,"result":{}}',
@@ -133,23 +127,23 @@ test('the band shows what is left of the six quotas, and warns once about a low 
   // Back to its resting label once the reading is done.
   expect((await band.find({ type: 'Button', key: 'refresh' }))?.props.label).toBe('↻')
 
-  await $.command.run(LIMITLER)
+  // The × button hides the band, leaving one line; its button shows the band again.
+  await band.press({ key: 'hide' })
   expect(await band.find({ type: 'Text', text: /^Claude$/ })).toBeUndefined()
   expect(stored.get('isHidden')).toBe(true)
-  await $.command.run(LIMITLER)
+  expect((await band.find({ type: 'Button', key: 'show' }))?.props.label).toBe('▸ AI limitleri')
+  await band.press({ key: 'show' })
   await settle()
   expect(await band.find({ type: 'Text', text: /^Claude$/ })).toBeDefined()
   expect(told.filter(text => text.startsWith('Codex:'))).toHaveLength(1)
   await band.unmount()
 })
 
-test('unless set otherwise the band and its command are in English', async ($, on) => {
+test('unless set otherwise the band is in English', async ($, on) => {
   const named: string[] = []
-  const atOnce: unknown[] = []
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', (_, e) => {
     named.push(e.name)
-    atOnce.push(e.immediate)
 
     return { value: { command: e.name } }
   })
@@ -175,8 +169,8 @@ test('unless set otherwise the band and its command are in English', async ($, o
   for (const text of [/^5 hours$/, /^Week$/, /^88%$/, /^no data$/]) {
     expect(await band.find({ type: 'Text', text })).toBeDefined()
   }
-  expect(named).toEqual(['limits'])
-  expect(atOnce).toEqual([true])
+  // There is no slash command: the band is hidden and shown with its buttons.
+  expect(named).toEqual([])
   await band.unmount()
 })
 

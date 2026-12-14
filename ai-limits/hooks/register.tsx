@@ -19,9 +19,6 @@ const NAMES: Record<keyof Limits, string> = { claude: 'Claude', codex: 'Codex', 
 // Everything the person reads, in the language the plugin is set to.
 const TEXT = {
   en: {
-    command: 'Show or hide the limits band',
-    hidden: 'Limits band hidden.',
-    shown: 'Limits band shown.',
     title: 'AI limits',
     short: '5-hour',
     week: 'weekly',
@@ -38,9 +35,6 @@ const TEXT = {
     day: 'd',
   },
   tr: {
-    command: 'Limit şeridini gizle ya da göster',
-    hidden: 'Limit şeridi gizlendi.',
-    shown: 'Limit şeridi gösteriliyor.',
     title: 'AI limitleri',
     short: '5 saatlik',
     week: 'haftalık',
@@ -355,14 +349,12 @@ function meter(ui: any, left: number) {
   return <Svg source={barSvg(left)} alt={words.left(left)} width={124} height={15} />
 }
 
-// Hides the band, or shows it again; the choice is kept.
-async function toggleBand($: EngineInterface) {
-  const hidden = (await $.store.get('isHidden')) !== true
+// Hides the band, or shows it again; the choice is kept. A button does this, so it
+// never waits behind (or interrupts) an agent's turn the way a slash command does.
+async function setHidden($: EngineInterface, hidden: boolean) {
   await $.store.set('isHidden', hidden)
   await update($, isHidden, () => hidden)
   if (!hidden) void refresh($)
-
-  return { text: hidden ? words.hidden : words.shown }
 }
 
 export const register: Register = (on, options) => {
@@ -370,9 +362,6 @@ export const register: Register = (on, options) => {
   words = isTurkish ? TEXT.tr : TEXT.en
 
   on('session.start', async ($, e, next) => {
-    // `immediate`: typed while the agent works, it runs at once instead of queueing behind the turn.
-    const name = isTurkish ? 'limitler' : 'limits'
-    await $.command.register({ name, description: words.command, immediate: true })
     $.clock.every(EVERY_MS, () => void refresh($))
     $.clock.every(RUNS_EVERY_MS, () => void once('runs', () => readRuns($)))
     void refresh($)
@@ -380,9 +369,6 @@ export const register: Register = (on, options) => {
 
     return next(e)
   })
-
-  on('command.run', { command: 'limits' }, $ => toggleBand($))
-  on('command.run', { command: 'limitler' }, $ => toggleBand($))
 
   on('session.measure', async ($, e, next) => {
     await keep($, 'claude', claudeQuota(e.rateLimits))
@@ -394,12 +380,20 @@ export const register: Register = (on, options) => {
     const data = await read($, limits)
     const shown = TOOLS.filter(([id]) => data[id].short || data[id].week)
     const running = await read($, runs)
-    const hasBand = (shown.length > 0 || running.length > 0) && !(await read($, isHidden))
-    if (e.props.hasSurvey || !hasBand) return next(e)
-    const now = await $.clock.now()
-    const busy = await read($, isRefreshing)
+    const hasData = shown.length > 0 || running.length > 0
+    if (e.props.hasSurvey || !hasData) return next(e)
     const ui = $.ui.resolve(e)
     const { Box, Text, Button } = ui
+    // Hidden: one dim line is left, and its button brings the band back.
+    if (await read($, isHidden)) {
+      return (
+        <Box width="100%">
+          <Button key="show" label={`▸ ${words.title}`} plain dimColor onPress={() => setHidden($, false)} />
+        </Box>
+      )
+    }
+    const now = await $.clock.now()
+    const busy = await read($, isRefreshing)
 
     const cell = (label: string, w: Win | undefined) => {
       const left = w ? remaining(w, now) : 0
@@ -451,7 +445,10 @@ export const register: Register = (on, options) => {
         )}
         {/* Out of the flow, so it sits at the top right without changing any row's size. */}
         <Box key="refresh-slot" position="absolute" top={0} right={0}>
-          <Button key="refresh" label={busy ? '…' : '↻'} plain dimColor onPress={() => (busy ? undefined : refreshNow($))} />
+          <Box columnGap={1}>
+            <Button key="refresh" label={busy ? '…' : '↻'} plain dimColor onPress={() => (busy ? undefined : refreshNow($))} />
+            <Button key="hide" label="×" plain dimColor onPress={() => setHidden($, true)} />
+          </Box>
         </Box>
       </Box>
     )

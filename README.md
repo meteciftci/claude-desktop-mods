@@ -108,7 +108,7 @@ The `agy` call does not start a conversation and uses no quota. The desktop app 
 
 | Problem | What to check |
 | - | - |
-| No band at all | Run `/reload-plugins` or open a new session. `/limits` (`/limitler` in Turkish) toggles the band; it may be hidden. |
+| No band at all | Run `/reload-plugins` or open a new session. The band may be hidden: click **▸ AI limits** to show it again. |
 | No Codex row | `codex login status` must say logged in. Run `codex login`. |
 | No Gemini row | `agy -p /usage --output-format json` must print JSON with `groups`. Run `agy` once to sign in. |
 | A CLI is installed but not found | `command -v codex agy` in a new terminal must print a path. If your shell sets `PATH` only in `.zshrc`, move that line to `.zprofile`. |
