@@ -43,7 +43,7 @@ Başka bir şey kurmanız gerekmez; her araca doğrudan sorulur.
 ## Kontroller
 
 - Şeridin sağ üst köşesindeki **↻**, bir sonraki 5 dakikalık okumayı beklemeden bütün araçları ve çalışan işleri hemen yeniden okur. Okuma sürerken `…` görünür (Codex okuması yaklaşık 6 saniye sürer).
-- `/limits` (Türkçede `/limitler`) şeridi gizler ya da gösterir. Tercih oturumlar arasında hatırlanır.
+- `/limits` (Türkçede `/limitler`) şeridi gizler ya da gösterir. Ajan çalışırken de hemen çalışır ve ajanı kesmez. Tercih oturumlar arasında hatırlanır.
 
 ## Dil
 

@@ -43,7 +43,7 @@ Nothing else needs to be installed: each tool is asked directly.
 ## Controls
 
 - **↻** at the top right of the band reads every tool and the running jobs again right away, instead of waiting for the next 5-minute reading. It shows `…` while the reading is under way (the Codex reading takes about 6 seconds).
-- `/limits` (`/limitler` in Turkish) hides or shows the band. The choice is remembered across sessions.
+- `/limits` (`/limitler` in Turkish) hides or shows the band. It runs at once, even while an agent is working, without interrupting it. The choice is remembered across sessions.
 
 ## Language
 

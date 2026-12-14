@@ -1,6 +1,6 @@
 {
   "name": "ai-limits",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Shows what is left of the Claude, Codex and Gemini limits above the prompt. Use: /limits hides or shows it (/limitler when set to Turkish).",
   "types": "./types/index.d.ts",
   "author": {

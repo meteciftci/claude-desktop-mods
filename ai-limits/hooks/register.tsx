@@ -370,8 +370,9 @@ export const register: Register = (on, options) => {
   words = isTurkish ? TEXT.tr : TEXT.en
 
   on('session.start', async ($, e, next) => {
-    if (isTurkish) await $.command.register({ name: 'limitler', description: words.command })
-    else await $.command.register({ name: 'limits', description: words.command })
+    // `immediate`: typed while the agent works, it runs at once instead of queueing behind the turn.
+    const name = isTurkish ? 'limitler' : 'limits'
+    await $.command.register({ name, description: words.command, immediate: true })
     $.clock.every(EVERY_MS, () => void refresh($))
     $.clock.every(RUNS_EVERY_MS, () => void once('runs', () => readRuns($)))
     void refresh($)

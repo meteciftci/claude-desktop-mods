@@ -145,9 +145,11 @@ test('the band shows what is left of the six quotas, and warns once about a low 
 
 test('unless set otherwise the band and its command are in English', async ($, on) => {
   const named: string[] = []
+  const atOnce: unknown[] = []
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', (_, e) => {
     named.push(e.name)
+    atOnce.push(e.immediate)
 
     return { value: { command: e.name } }
   })
@@ -174,6 +176,7 @@ test('unless set otherwise the band and its command are in English', async ($, o
     expect(await band.find({ type: 'Text', text })).toBeDefined()
   }
   expect(named).toEqual(['limits'])
+  expect(atOnce).toEqual([true])
   await band.unmount()
 })
 
