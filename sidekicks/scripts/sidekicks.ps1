@@ -10,6 +10,7 @@
 #   sidekicks.ps1 land      <name>                       apply a worktree run's changes to the project (uncommitted) and remove its worktree
 #   sidekicks.ps1 tail      <name> [lines]               the latest events of a run, and how long ago it last wrote
 #   sidekicks.ps1 doctor                                 what is installed, and what is missing for the agents
+#   sidekicks.ps1 limits                                 how much of each agent's 5-hour and weekly limit is used (HIGH past 90%); pick the agent with room
 #   sidekicks.ps1 sweep                                  remove worktrees left behind although their commits are in the project (run and status do it too)
 #   sidekicks.ps1 status [<name>]                        running / finished / dead runs, with agent and time; details for one name
 #   sidekicks.ps1 cancel    <name>                       stop a running job and the processes it started
@@ -457,6 +458,74 @@ function Probe([string]$File, [string[]]$ProbeArgs) {
   return @{ Ok = $ok; Text = ($lines -join "`n"); Last = "$($lines | Select-Object -Last 1)" }
 }
 
+# How much of each agent's limits is used, read the way the ai-limits plugin does it: lists of @{ Used; Mins }.
+function Read-CodexLimits {
+  $src = (Get-Command codex).Source
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  if ($env:OS -eq 'Windows_NT' -and $src -match '\.(cmd|bat)$') { $psi.FileName = 'cmd.exe'; $psi.Arguments = "/c `"`"$src`" -s read-only -a never app-server`"" }
+  else { $psi.FileName = $src; $psi.Arguments = '-s read-only -a never app-server' }
+  $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+  $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  $p = [System.Diagnostics.Process]::Start($psi)
+  try {
+    $p.BeginErrorReadLine()
+    # The app server drops a request on end of input, so the input stays open until the answer is there.
+    foreach ($l in @('{"id":1,"method":"initialize","params":{"clientInfo":{"name":"sidekicks","version":"1"}}}', '{"method":"initialized","params":{}}', '{"id":2,"method":"account/rateLimits/read","params":{}}')) { $p.StandardInput.WriteLine($l) }
+    $p.StandardInput.Flush()
+    $next = $p.StandardOutput.ReadLineAsync()
+    $until = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $until) {
+      if (-not $next.Wait(200)) { continue }
+      $line = $next.Result
+      if ($null -eq $line) { break }
+      $next = $p.StandardOutput.ReadLineAsync()
+      try { $msg = $line | ConvertFrom-Json } catch { continue }
+      if ($msg.id -ne 2) { continue }
+      return @(@($msg.result.rateLimits.primary, $msg.result.rateLimits.secondary) | Where-Object { $_ -and $null -ne $_.usedPercent } |
+        ForEach-Object { @{ Used = [int][math]::Round([double]$_.usedPercent, [MidpointRounding]::AwayFromZero); Mins = [int]$_.windowDurationMins } })
+    }
+  } catch { } finally { try { $p.Kill() } catch { } }
+  return @()
+}
+function Read-AgyLimits {   # only the Gemini group counts; the other models have a group of their own
+  try { $lines = @('' | & agy -p /usage --output-format json 2>$null) } catch { return @() }
+  [array]::Reverse($lines)
+  foreach ($line in $lines) {
+    try { $j = $line | ConvertFrom-Json } catch { continue }
+    $g = @($j.command.data.groups) | Where-Object { $_.name -match '^(?i)gemini' } | Select-Object -First 1
+    if (-not $g) { continue }
+    return @(@($g.buckets) | Where-Object { $null -ne $_.remaining_fraction } | ForEach-Object {
+      $mins = switch ($_.window) { '5h' { 300 } 'weekly' { 10080 } default { 0 } }
+      @{ Used = [int][math]::Round(100 - [double]$_.remaining_fraction * 100, [MidpointRounding]::AwayFromZero); Mins = $mins } })
+  }
+  return @()
+}
+function Invoke-Limits {   # a reading is kept for 2 minutes: Codex takes a few seconds to answer
+  foreach ($a in @('codex', 'agy')) {
+    if (-not (Get-Command $a -ErrorAction SilentlyContinue)) { continue }
+    $cache = Join-Path $Runs ".limits-$a"
+    $r = @()
+    if ((Test-Path $cache) -and ((Get-Date) - [System.IO.File]::GetLastWriteTime($cache)).TotalSeconds -lt 120) {
+      $r = @([System.IO.File]::ReadAllLines($cache) | Where-Object { $_ } | ForEach-Object { $u, $m = $_ -split ' '; @{ Used = [int]$u; Mins = [int]$m } })
+    }
+    if (-not $r.Count) {
+      $r = if ($a -eq 'codex') { @(Read-CodexLimits) } else { @(Read-AgyLimits) }
+      if ($r.Count) {
+        if (-not (Test-Path $Runs)) { New-Item -ItemType Directory -Path $Runs | Out-Null }
+        [System.IO.File]::WriteAllText($cache, ((@($r | ForEach-Object { "$($_.Used) $($_.Mins)" }) -join "`n") + "`n"), $Utf8)
+      }
+    }
+    if (-not $r.Count) { Write-Output "${a}: no reading (not signed in, or too slow)"; continue }
+    $five = $r | Where-Object { $_.Mins -eq 300 } | Select-Object -First 1
+    $week = $r | Where-Object { $_.Mins -eq 10080 } | Select-Object -First 1
+    $line = "${a}:"
+    if ($five) { $line += " 5h=$($five.Used)%" }
+    if ($week) { $line += " week=$($week.Used)%" }
+    if (@($five, $week) | Where-Object { $_ -and $_.Used -gt 90 }) { $line += ' HIGH' }
+    Write-Output $line
+  }
+}
+
 function Invoke-Doctor {
   $codex = [bool](Get-Command codex -ErrorAction SilentlyContinue)
   $agy = [bool](Get-Command agy -ErrorAction SilentlyContinue)
@@ -557,6 +626,7 @@ plainly in summary and leave findings empty. Write summary as a short ship / do-
     Write-Output "started: $d ($Label, output $(Join-Path $d 'review.md'))"
   }
   'doctor' { $script:Bad = $false; Invoke-Doctor; if ($script:Bad) { exit 1 } }
+  'limits' { Invoke-Limits }
   'sweep' { Clear-Landed }
   'wait' {
     $d = Join-Path $Runs $Name

@@ -76,4 +76,7 @@ $code = $LASTEXITCODE
 WriteText $ev (@($lines) -join "`n")
 $m = [regex]::Match((ReadText $ev), '"thread_id":"([^"]+)"')
 if ($m.Success) { WriteText (Join-Path $Dir 'session') $m.Groups[1].Value }
-WriteText (Join-Path $Dir 'done') "exit=$code out=$out$(Tidy)`n"
+# Codex can exit 0 although its credits or usage limit ran out; its error log says so, and the run is then reported as failed (75).
+$note = ''
+if ($code -eq 0 -and (Test-Path $err) -and ((ReadText $err) -match '(?i)usage limit|out of credits|credits? (have |has )?(run out|exhausted)|rate limit')) { $code = 75; $note = ' error=limit' }
+WriteText (Join-Path $Dir 'done') "exit=$code out=$out$note$(Tidy)`n"

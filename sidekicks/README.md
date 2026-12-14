@@ -141,6 +141,8 @@ Worktrees do not pile up. Every way out removes the worktree and its git record:
 
 `tail <name> [lines]` shows a run's latest events and how long ago it last wrote, to tell a slow run from a stuck one.
 
+`limits` shows how much of each agent's 5-hour and weekly limit is used, for example `codex: 5h=45% week=95% HIGH` (`HIGH` is past 90%), read the way the [ai-limits](../ai-limits/) plugin does it: from Codex's app server and from `agy -p /usage` (the Gemini group). It takes a few seconds and is kept for 2 minutes. Claude is told to run it before handing work out, and to pick the agent with room.
+
 `cancel <name>` stops a running job; a `write` run may leave files half changed, so look at `git diff`. On Windows a cancelled run usually cannot be resumed. `clean <name>` or `clean --all` deletes the folders of runs that are not running, reports and session ids included.
 
 ### Notifications
@@ -171,7 +173,7 @@ OpenAI publishes its own Codex plugin for Claude Code, [openai/codex-plugin-cc](
 ## Limitations
 
 - Codex CLI flags change between versions. The wrapper was written against `codex exec --json -o --output-schema` and `codex exec resume`; `/sidekicks:setup` checks that your version has them.
-- Codex can exit with code 0 when its credits or limit ran out. Claude is told to check the error log and `git status`.
+- Codex can exit with code 0 when its credits or limit ran out. The wrapper reads the error log for that and ends the run as `exit=75 error=limit`; Claude still checks `git status` for other quiet failures.
 
 ## License
 

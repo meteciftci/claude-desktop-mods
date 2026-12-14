@@ -141,6 +141,8 @@ Worktree'ler birikmez. Hangi yoldan çıkılırsa çıkılsın worktree ve git k
 
 `tail <ad> [satır]`, bir işin son olaylarını ve en son ne kadar önce yazdığını gösterir; yavaş bir işi takılmış olandan ayırmaya yarar.
 
+`limits`, her ajanın 5 saatlik ve haftalık limitinin ne kadarının kullanıldığını gösterir; örneğin `codex: 5h=45% week=95% HIGH` (`HIGH` %90'ın üstü demektir). Değerler [ai-limits](../ai-limits/) eklentisiyle aynı yoldan okunur: Codex'in app server'ından ve `agy -p /usage` çıktısından (Gemini grubu). Birkaç saniye sürer ve 2 dakika saklanır. Claude'a iş dağıtmadan önce bunu çalıştırması ve payı olan ajanı seçmesi söylenir.
+
 `cancel <ad>` çalışan bir işi durdurur; `write` işi dosyaları yarım bırakabilir, `git diff` ile bakın. Windows'ta iptal edilen iş genellikle `resume` ile sürdürülemez. `clean <ad>` ya da `clean --all`, çalışmayan işlerin klasörlerini raporlar ve oturum kimlikleriyle birlikte siler.
 
 ### Bildirimler
@@ -171,7 +173,7 @@ OpenAI, Claude Code için kendi Codex eklentisini yayımlıyor: [openai/codex-pl
 ## Sınırlamalar
 
 - Codex CLI bayrakları sürümden sürüme değişir. Betik `codex exec --json -o --output-schema` ve `codex exec resume` komutlarına göre yazıldı; `/sidekicks:setup` sürümünüzde bunların bulunduğunu kontrol eder.
-- Codex, kredisi veya limiti bittiğinde de 0 koduyla çıkabilir. Claude'a hata günlüğüne ve `git status` çıktısına bakması söylenir.
+- Codex, kredisi veya limiti bittiğinde de 0 koduyla çıkabilir. Betik bunu hata günlüğünden anlar ve işi `exit=75 error=limit` ile bitirir; başka sessiz hatalar için Claude yine `git status` bakar.
 
 ## Lisans
 

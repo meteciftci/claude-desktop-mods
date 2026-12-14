@@ -13,6 +13,7 @@
 #   sidekicks.sh land      <name>                       apply a worktree run's changes to the project (uncommitted) and remove its worktree
 #   sidekicks.sh tail      <name> [lines]               the latest events of a run, and how long ago it last wrote
 #   sidekicks.sh doctor                                 what is installed, and what is missing for the agents
+#   sidekicks.sh limits                                 how much of each agent's 5-hour and weekly limit is used (HIGH past 90%); pick the agent with room
 #   sidekicks.sh sweep                                  remove worktrees left behind although their commits are in the project (run and status do it too)
 #   sidekicks.sh status [<name>]                        running / finished / dead runs, with agent and time; details for one name
 #   sidekicks.sh cancel <name>                          stop a running job and the processes it started
@@ -27,7 +28,7 @@ SCHEMA="$HERE/findings.schema.json"
 ROOT="${SIDEKICKS_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"; cd "$ROOT"
 AGENT=""; MODEL=""; EFFORT=""; WORKTREE=""; RUNS="$ROOT/.sidekicks-runs"
 WORK="$ROOT"   # where the agent works: the project, or the run's own worktree
-usage() { sed -n 2,23p "$0" >&2; exit 2; }
+usage() { sed -n 2,24p "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     -a|--agent)  [ $# -ge 2 ] || usage; AGENT="$2"; shift 2;;
@@ -236,6 +237,8 @@ launched() { # $1=dir: return only once the job has recorded its own pid
   while [ ! -s "$1/done" ] && [ ! -f "$1/pidstart" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done
   PENDING=""
 }
+# Codex can exit 0 although its credits or usage limit ran out; its error log says so, and the run is then reported as failed (75).
+LIMIT_WORDS='usage limit|out of credits|credits? (have|has )?(run out|exhausted)|rate limit'
 start() { # $1=dir, rest=codex command; runs it in the background and records the session id
   local d="$1"; shift; local n; n=$(find "$d" -maxdepth 1 -name 'events*.jsonl' | wc -l | tr -d ' ')
   local ev="$d/events$n.jsonl" out="$d/out$n.md"
@@ -243,7 +246,8 @@ start() { # $1=dir, rest=codex command; runs it in the background and records th
   # Double fork + nohup: the job survives the calling shell. stdin from /dev/null so Codex never waits for input.
   ( ( set +e; cd "$WORK"; job_pid "$d"; nohup "$@" -o "$out" </dev/null >"$ev" 2>"$d/err$n.log"; code=$?
       cd "$ROOT"; sid=$(grep -m1 -o '"thread_id":"[^"]*"' "$ev" | cut -d'"' -f4); [ -n "$sid" ] && echo "$sid" >"$d/session"
-      echo "exit=$code out=$out$(wt_tidy "$d")" >"$d/done" ) >/dev/null 2>&1 & )
+      note=""; if [ "$code" = 0 ] && grep -qiE "$LIMIT_WORDS" "$d/err$n.log" 2>/dev/null; then code=75; note=" error=limit"; fi
+      echo "exit=$code out=$out$note$(wt_tidy "$d")" >"$d/done" ) >/dev/null 2>&1 & )
   launched "$d"
   echo "started: $d ($LABEL, output $out)"
 }
@@ -368,9 +372,49 @@ doctor() {
   elif [ -n "$codex" ]; then say info agy "not installed (optional)"; fi
   return "$BAD"
 }
+# How much of each agent's limits is used, read the way the ai-limits plugin does it. Prints "<used> <window minutes>" lines.
+codex_read() {
+  local f p q; f=$(mktemp "${TMPDIR:-/tmp}/sidekicks-limits.XXXXXX")
+  # The app server drops a request on end of input, so the input stays open until the answer is there.
+  ( { printf '%s\n' '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"sidekicks","version":"1"}}}' '{"method":"initialized","params":{}}' '{"id":2,"method":"account/rateLimits/read","params":{}}'; sleep 15; } | codex -s read-only -a never app-server >"$f" 2>/dev/null ) >/dev/null 2>&1 &
+  p=$!
+  for _ in $(seq 150); do grep -q '"id":2' "$f" 2>/dev/null && break; kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
+  for q in $(tree "$p"); do kill "$q" 2>/dev/null || true; done
+  if command -v jq >/dev/null; then
+    jq -Rr 'fromjson? | select(.id==2) | .result.rateLimits | [.primary,.secondary][] | select(.usedPercent != null) | "\(.usedPercent|round) \(.windowDurationMins)"' "$f" 2>/dev/null || true
+  else
+    grep '"id":2' "$f" | grep -o '"usedPercent":[0-9.]*\|"windowDurationMins":[0-9]*' | sed 's/.*://' | paste - - | awk '{printf "%d %d\n", $1+0.5, $2}' || true
+  fi
+  rm -f "$f"
+}
+agy_read() { # only the Gemini group counts; the other models have a group of their own
+  agy -p /usage --output-format json </dev/null 2>/dev/null | jq -Rr 'fromjson? | .command.data.groups[]? | select((.name // "") | test("^gemini"; "i")) | .buckets[]? | select(.remaining_fraction != null) | "\((100 - .remaining_fraction * 100) | round) \(if .window == "5h" then 300 elif .window == "weekly" then 10080 else 0 end)"' || true
+}
+limits() { # a reading is kept for 2 minutes: Codex takes a few seconds to answer
+  local a r cache used mins line high five week
+  for a in codex agy; do
+    command -v "$a" >/dev/null || continue
+    [ "$a" != agy ] || command -v jq >/dev/null || continue
+    cache="$RUNS/.limits-$a"; r=""
+    if [ ! -L "$RUNS" ] && [ -s "$cache" ] && [ $(( $(date +%s) - $(mtime "$cache") )) -lt 120 ]; then r=$(cat "$cache"); fi
+    if [ -z "$r" ]; then
+      r=$("${a}_read")
+      [ -z "$r" ] || [ -L "$RUNS" ] || { mkdir -p "$RUNS"; printf '%s\n' "$r" >"$cache"; }
+    fi
+    if [ -z "$r" ]; then echo "$a: no reading (not signed in, or too slow)"; continue; fi
+    line="$a:"; high=""; five=""; week=""
+    while read -r used mins; do
+      case "$mins" in 300) five=" 5h=$used%";; 10080) week=" week=$used%";; *) continue;; esac
+      [ "$used" -le 90 ] || high=1
+    done <<<"$r"
+    echo "$line$five$week${high:+ HIGH}"
+  done
+  return 0
+}
 case "$cmd" in run|status) [ -L "$RUNS" ] || wt_sweep >&2;; esac
 case "$cmd" in
   doctor) doctor;;
+  limits) limits;;
   sweep)  [ -L "$RUNS" ] || wt_sweep;;
   run)    [ $# -ge 3 ] || usage; sb=$(sandbox "$2"); task=$(text "$3"); valid "$1"
           [ -z "$WORKTREE" ] || [ "$2" = write ] || { echo "-w is for write runs" >&2; exit 2; }

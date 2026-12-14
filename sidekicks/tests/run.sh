@@ -15,6 +15,12 @@ case "$1 $2" in
   "exec --help") echo "--json --output-schema --sandbox resume"; exit 0;;
   "login status") exit "${STUB_LOGIN:-0}";;
 esac
+case " $* " in *" app-server "*)
+  echo '{"id":1,"result":{}}'
+  echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":45,"windowDurationMins":300,"resetsAt":999},"secondary":{"usedPercent":95,"windowDurationMins":10080,"resetsAt":999}}}}'
+  exit 0;;
+esac
+[ "$1" = exec ] && [ -n "$STUB_LIMIT" ] && echo "You have hit your usage limit." >&2
 [ "$1" = exec ] && [ -n "$STUB_WRITE" ] && echo changed >"$STUB_WRITE"
 [ "$1" = exec ] && [ -z "$STUB_QUIET" ] && echo '{"type":"thread.started","thread_id":"T1"}'
 sleep "${STUB_SLEEP:-0}"
@@ -25,6 +31,7 @@ cat >"$T/bin/agy" <<'EOF'
 #!/bin/sh
 case "$1" in
   --version) echo 1.5.21; exit 0;;
+  -p) echo '{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.68},{"window":"5h","remaining_fraction":0.95}]},{"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":0.5}]}]}}}'; exit 0;;
   --help) echo "--input-format --output-format --json-schema --conversation --settings --add-dir --mode ${STUB_AGY_OLD:-"--sandbox"}"; exit 0;;
 esac
 cat >>"$SIDEKICKS_LOG"; echo "cwd=$PWD" >>"$SIDEKICKS_LOG"
@@ -59,6 +66,14 @@ suite() { # $1=sh|ps
 
   check "run finishes and records the session" eval 'X run a read task && X wait a && grep -q T1 .sidekicks-runs/a/session'
   check "resume uses the recorded session" eval ': >"$SIDEKICKS_LOG"; X resume a read more && X wait a && logged T1'
+
+  out="$(X limits 2>&1)"
+  check "limits shows how much of Codex's limits is used, and flags a high one" has "$out" "codex: 5h=45% week=95% HIGH"
+  check "limits shows the Gemini group of agy, and no flag when none is high" has "$out" "agy: 5h=5% week=32%"
+  check "limits keeps the reading for a while" test -s .sidekicks-runs/.limits-codex
+  check "limits answers the same from that reading" eval '[ "$(X limits 2>&1)" = "$out" ]'
+  check "a Codex run that hit its limit is reported as failed" eval 'STUB_LIMIT=1 X run hit read task && X wait hit && grep -q "^exit=75 .*error=limit" .sidekicks-runs/hit/done'
+  check "a run that did not hit a limit is not" eval 'grep -q "^exit=0 " .sidekicks-runs/a/done'
 
   : >"$SIDEKICKS_LOG"; X review r1 >/dev/null 2>&1; X wait r1 >/dev/null 2>&1
   check "review without a target reviews uncommitted changes" logged --uncommitted

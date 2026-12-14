@@ -33,6 +33,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/sid
 | `diff <name>` | What a worktree run changed; writes `land.patch` |
 | `land <name>` | Applies a worktree run's changes to the project and removes the worktree |
 | `doctor` | Say what is installed and signed in, and what is missing |
+| `limits` | How much of each agent's 5-hour and weekly limit is used (`codex: 5h=45% week=95% HIGH`; `HIGH` is past 90%); kept for 2 minutes |
 | `sweep` | Removes clean worktrees whose commits are already in the project (`run` and `status` do it too) |
 | `tail <name> [lines]` | Latest events of a run and how long ago it last wrote |
 | `status [<name>]` | `running`, `dead`, or `exit=<code> out=<file>`, with agent and time; details for one name |
@@ -75,6 +76,7 @@ Codex is the default. Use `-a agy` when the user asks for Antigravity, `agy` or 
 
 ## Typical flow
 
+0. **Check the limits** with `limits` before the first run of a session and when work moves to the other agent. An agent marked `HIGH` is nearly out: give the work to the other one, or tell the user when both are.
 1. **Split** the work into parts that do not touch each other's files (for example backend to Codex, UI to a Claude subagent).
 2. **Delegate** the heavy or clearly bounded part with `run <name> write` (`-w` for its own worktree).
 3. **Keep working** on another part while it runs.
@@ -97,7 +99,7 @@ Without `-m` / `-e` (or the `SIDEKICKS_MODEL` / `SIDEKICKS_EFFORT` environment v
 
 ## Pitfalls
 
-- **`exit=0` does not mean the work happened.** Codex can exit 0 when its credits or usage limit ran out. Check `err<n>.log` for "credits" or "limit" and confirm with `git status` that files actually changed.
+- **A run that hit its limit ends as `exit=75 error=limit`.** Codex can exit 0 when its credits or usage limit ran out; the wrapper reads its error log and reports that as a failure. Other quiet failures can still look like `exit=0`, so confirm with `git status` that files actually changed.
 - **Two agents writing the same file overwrite each other.** Keep file sets disjoint, run them one after the other, or give each its own worktree with `-w` and `land` them one by one.
 - **Codex's sandbox may not be able to run** builds, devices or servers. Verification stays with you.
 - **"Tests pass" may mean a subset ran.** Run the full suite yourself.
