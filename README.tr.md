@@ -1,19 +1,19 @@
 # claude-desktop-mods
 
-[Claude Code](https://claude.com/claude-code) için, birden çok yapay zekâ kodlama aracıyla aynı anda çalışmayı kolaylaştıran eklentiler: her aracın kullanım limitinden ne kaldığını görün, Claude'un içinden OpenAI Codex CLI'a ya da Google Antigravity CLI'a iş verin.
+[Claude Code](https://claude.com/claude-code) için, birden çok yapay zekâ kodlama aracıyla aynı anda çalışmayı kolaylaştıran eklentiler: her aracın kullanım limitinin ne kadarının kullanıldığını görün, Claude'un içinden OpenAI Codex CLI'a ya da Google Antigravity CLI'a iş verin.
 
 [English](README.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="ai-limits/docs/band-dark.svg">
-  <img alt="ai-limits şeridi: Claude, Codex ve Gemini satırlarında 5 saatlik ve haftalık çubuklar, kalan yüzde ve yenilenmeye kalan süre; altında çalışan ajanlar" src="ai-limits/docs/band-light.svg">
+  <img alt="ai-limits şeridi: Claude, Codex ve Gemini satırlarında 5 saatlik ve haftalık çubuklar, kullanılan yüzde ve yenilenmeye kalan süre; altında çalışan ajanlar" src="ai-limits/docs/band-light.svg">
 </picture>
 
 *Claude Code'da mesaj kutusunun üstündeki ai-limits şeridi (örnek değerlerle).*
 
 | Eklenti | Ne yapar |
 | - | - |
-| [ai-limits](ai-limits/) | Claude, Codex ve Gemini'nin 5 saatlik ve haftalık limitlerinden kalanı Claude Code'da mesaj kutusunun üstünde bir şerit olarak gösterir; değerleri doğrudan her aracın kendi CLI'ından okur. Çalışan sidekicks işlerini listeler, bir limit azalınca bildirim gönderir. |
+| [ai-limits](ai-limits/) | Claude, Codex ve Gemini'nin 5 saatlik ve haftalık limitlerinden kullanılanı Claude Code'da mesaj kutusunun üstünde bir şerit olarak gösterir; değerleri doğrudan her aracın kendi CLI'ından okur. Çalışan sidekicks işlerini listeler, bir limit dolmak üzereyken bildirim gönderir. |
 | [sidekicks](sidekicks/) | Codex CLI'ı ya da Antigravity CLI'ı (`agy`) arka planda yardımcı ajan olarak çalıştırır: adlandırılmış paralel oturumlara iş verin, bağlamı koruyarak sürdürün, bağımsız denetimleri ve çürütme incelemelerini yapılandırılmış bulgular olarak alın. Yazma işleri kendi git worktree'lerinde çalışabilir; iş projeye alınınca worktree silinir. Bir iş bitince bildirim ve kısa bir sesle haber verir. |
 | [grill](grill/) | Planınızı sorgular: Claude kendi soru penceresiyle sorar; açıklamalı seçenekler, önerilen cevap, karar haritası, karar belgesi ve isteğe bağlı olarak Codex ya da Antigravity'den ikinci görüş. |
 

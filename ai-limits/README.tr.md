@@ -1,26 +1,26 @@
 # ai-limits
 
-Claude Code'da mesaj kutusunun üstünde, Claude, Codex ve Gemini'nin 5 saatlik ve haftalık kullanım limitlerinden **kalanı** gösteren bir şerit. Değerler doğrudan her aracın kendi CLI'ından okunur.
+Claude Code'da mesaj kutusunun üstünde, Claude, Codex ve Gemini'nin 5 saatlik ve haftalık kullanım limitlerinden **kullanılanı** gösteren bir şerit. Değerler doğrudan her aracın kendi CLI'ından okunur.
 
 [English](README.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/band-dark.svg">
-  <img alt="ai-limits şeridi: Claude, Codex ve Gemini satırlarında 5 saatlik ve haftalık çubuklar, kalan yüzde ve yenilenmeye kalan süre; altında çalışan ajanlar" src="docs/band-light.svg">
+  <img alt="ai-limits şeridi: Claude, Codex ve Gemini satırlarında 5 saatlik ve haftalık çubuklar, kullanılan yüzde ve yenilenmeye kalan süre; altında çalışan ajanlar" src="docs/band-light.svg">
 </picture>
 
 *Örnek değerlerle.*
 
 ## Ne gösterir
 
-- Verisi olan **her araç için bir satır**: 5 saatlik dönem ve hafta için birer çubuk. Masaüstü uygulamasında her çubuk, kalan her yüzde için bir tane olmak üzere 100 küçük karedir; limit harcandıkça kareler sağdan eksilir. Terminalde blok karakterler görünür. Kareler ve yüzde, %100 kalanda yeşilden %0'da kırmızıya döner. Yanında dönemin yenilenmesine kalan süre yazar (`2h 18m`, `3d 23h`; Türkçede `2sa 18dk`). Yenilenme zamanı geçmiş bir dönem %100 görünür.
+- Verisi olan **her araç için bir satır**: 5 saatlik dönem ve hafta için birer çubuk. Masaüstü uygulamasında her çubuk, kullanılan her yüzde için bir tane olmak üzere 100 küçük karedir; limit harcandıkça kareler soldan dolar. Terminalde blok karakterler görünür. Kareler ve yüzde, %0 kullanımda yeşilden %100'de kırmızıya döner. Yanında dönemin yenilenmesine kalan süre yazar (`2h 18m`, `3d 23h`; Türkçede `2sa 18dk`). Yenilenme zamanı geçmiş bir dönem %0 görünür.
 - Açık projede [sidekicks](../sidekicks/) eklentisiyle başlatılmış işler çalışıyorsa **`Ajanlar` satırı**: ad, ajan ve ne kadar süredir çalıştığı. En fazla üçü yazılır, kalanı `+N` olarak gösterilir.
 
 Limitler 5 dakikada bir okunur; Claude limiti ayrıca Claude Code her kullanım bildirdiğinde güncellenir. Çalışan işler 10 saniyede bir kontrol edilir.
 
 ## Bildirimler
 
-Bir dönemin %10'undan azı kaldığında, o dönem için bir kez, yenilenmeye kalan süreyle birlikte bildirim gelir. Dönem yenilenene kadar tekrarlanmaz.
+Bir dönemin %90'ından fazlası kullanıldığında, o dönem için bir kez, yenilenmeye kalan süreyle birlikte bildirim gelir. Dönem yenilenene kadar tekrarlanmaz.
 
 Uyarı Claude Code'un bildirim kanalından (masaüstü uygulamasının ya da terminalinizin) gider; kanal yoksa kısa bir uyarı (toast) olarak görünür.
 

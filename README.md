@@ -1,19 +1,19 @@
 # claude-desktop-mods
 
-Plugins for [Claude Code](https://claude.com/claude-code) that make it easier to work with more than one AI coding tool at a time: see how much of each tool's usage limit is left, and hand work to the OpenAI Codex CLI or the Google Antigravity CLI from inside Claude.
+Plugins for [Claude Code](https://claude.com/claude-code) that make it easier to work with more than one AI coding tool at a time: see how much of each tool's usage limit is used, and hand work to the OpenAI Codex CLI or the Google Antigravity CLI from inside Claude.
 
 [Türkçe](README.tr.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="ai-limits/docs/band-dark.svg">
-  <img alt="The ai-limits band: Claude, Codex and Gemini rows with 5-hour and weekly bars, percentages left and time to reset, and a row of running agents" src="ai-limits/docs/band-light.svg">
+  <img alt="The ai-limits band: Claude, Codex and Gemini rows with 5-hour and weekly bars, percentages used and time to reset, and a row of running agents" src="ai-limits/docs/band-light.svg">
 </picture>
 
 *The ai-limits band above the Claude Code prompt (example values; English by default, Turkish [on request](ai-limits/#language)).*
 
 | Plugin | What it does |
 | - | - |
-| [ai-limits](ai-limits/) | Shows what is left of the 5-hour and weekly limits of Claude, Codex and Gemini as a band above the Claude Code prompt, read straight from each tool's own CLI. Lists running sidekicks jobs and notifies you when a limit runs low. |
+| [ai-limits](ai-limits/) | Shows how much is used of the 5-hour and weekly limits of Claude, Codex and Gemini as a band above the Claude Code prompt, read straight from each tool's own CLI. Lists running sidekicks jobs and notifies you when a limit is nearly used up. |
 | [sidekicks](sidekicks/) | Runs the Codex CLI or the Antigravity CLI (`agy`) as a background helper agent: delegate tasks to named parallel sessions, resume them with context, and get independent audits and adversarial reviews as structured findings. Write jobs can work in a git worktree of their own, which is removed again when the work is landed. A toast and a chime tell you when a job ends. |
 | [grill](grill/) | Stress-tests a plan: Claude interviews you with its question dialog, with described options and a recommendation, a decision map, a written decision record and an optional second opinion from Codex or Antigravity. |
 

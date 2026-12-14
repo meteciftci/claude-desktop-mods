@@ -1,7 +1,7 @@
 {
   "name": "ai-limits",
-  "version": "0.9.0",
-  "description": "Shows what is left of the Claude, Codex and Gemini limits above the prompt. Its × button hides it and a line left behind shows it again.",
+  "version": "1.0.0",
+  "description": "Shows how much is used of the Claude, Codex and Gemini limits above the prompt. Its × button hides it and a line left behind shows it again.",
   "types": "./types/index.d.ts",
   "author": {
     "name": "meteciftci",

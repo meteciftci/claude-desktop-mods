@@ -2,7 +2,7 @@
 
 A Claude Code plugin marketplace (`desktop-mods`) with three plugins:
 
-- `ai-limits/`: a hooks module that draws a band above the prompt with what is left of the Claude, Codex and Gemini limits.
+- `ai-limits/`: a hooks module that draws a band above the prompt with how much is used of the Claude, Codex and Gemini limits.
 - `sidekicks/`: skills and bash / PowerShell wrappers that run the Codex CLI or the Antigravity CLI (`agy`) as background agents, plus a hooks module for finished-job notices and left-behind worktrees.
 - `grill/`: a single skill that interviews the person about a plan with the AskUserQuestion dialog. Keep it code-free: a card above the prompt (one message per answer), the visualize HTML form (it can only fill the message box, not send) and a hooks-module form under the reply (looked poor) were each tried and dropped.
 

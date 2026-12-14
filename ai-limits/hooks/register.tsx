@@ -6,8 +6,8 @@ import type { Limits, Quota, Run, Win } from '../types'
 const EVERY_MS = 5 * 60 * 1000
 const RUNS_EVERY_MS = 10 * 1000
 const RUNS_SHOWN = 3
-// Below this share left, a quota is reported once per window.
-const LOW = 10
+// Above this share used, a quota is reported once per window.
+const HIGH = 90
 const AGENTS: Record<string, string> = { codex: 'Codex', agy: 'Antigravity' }
 const TOOLS = [
   ['claude', 'Claude'],
@@ -22,13 +22,13 @@ const TEXT = {
     title: 'AI limits',
     short: '5-hour',
     week: 'weekly',
-    low: (window: string, left: number, wait: string) => `${left}% of the ${window} limit left${wait ? `, resets in ${wait}` : ''}`,
+    low: (window: string, used: number, wait: string) => `${used}% of the ${window} limit used${wait ? `, resets in ${wait}` : ''}`,
     shortLabel: '5 hours',
     weekLabel: 'Week',
     agents: 'Agents',
     noData: 'no data',
-    percent: (left: number) => `${left}%`,
-    left: (left: number) => `${left}% left`,
+    percent: (used: number) => `${used}%`,
+    used: (used: number) => `${used}% used`,
     second: 's',
     minute: 'm',
     hour: 'h',
@@ -38,13 +38,13 @@ const TEXT = {
     title: 'AI limitleri',
     short: '5 saatlik',
     week: 'haftalık',
-    low: (window: string, left: number, wait: string) => `${window} limitin %${left}'i kaldı${wait ? `, ${wait} sonra yenilenir` : ''}`,
+    low: (window: string, used: number, wait: string) => `${window} limitin %${used}'i kullanıldı${wait ? `, ${wait} sonra yenilenir` : ''}`,
     shortLabel: '5 saat',
     weekLabel: 'Hafta',
     agents: 'Ajanlar',
     noData: 'veri yok',
-    percent: (left: number) => `%${left}`,
-    left: (left: number) => `%${left} kaldı`,
+    percent: (used: number) => `%${used}`,
+    used: (used: number) => `%${used} kullanıldı`,
     second: 'sn',
     minute: 'dk',
     hour: 'sa',
@@ -202,12 +202,12 @@ async function warnNow($: EngineInterface, tool: keyof Limits, quota: Quota) {
     const w = quota[which]
     if (!w) continue
     const id = `${tool}:${which}:${w.resetsAt ?? ''}`
-    const left = remaining(w, now)
-    if (left >= LOW) continue
+    const used = usedShare(w, now)
+    if (used <= HIGH) continue
     kept.add(id)
     if (warned.includes(id)) continue
     const wait = w.resetsAt ? until(w.resetsAt, now) : ''
-    said.push(words.low(label, left, wait))
+    said.push(words.low(label, used, wait))
   }
   const others = warned.filter(id => !id.startsWith(`${tool}:`))
   await $.store.set('warned', [...others, ...kept])
@@ -306,16 +306,16 @@ async function refreshNow($: EngineInterface) {
   }
 }
 
-// What is left, from 100 down to 0. A quota past its reset is whole again.
-export function remaining(w: Win, now: number) {
-  if (w.resetsAt && Date.parse(w.resetsAt) <= now) return 100
+// What is used, from 0 up to 100. A quota past its reset is unused again.
+export function usedShare(w: Win, now: number) {
+  if (w.resetsAt && Date.parse(w.resetsAt) <= now) return 0
 
-  return Math.round(Math.min(100, Math.max(0, 100 - w.used)))
+  return Math.round(Math.min(100, Math.max(0, w.used)))
 }
 
-// Red at 0, through orange and yellow, to green at 100.
-export function shade(left: number) {
-  const hue = (left / 100) * 120
+// Green at 0 used, through yellow and orange, to red at 100.
+export function shade(used: number) {
+  const hue = ((100 - used) / 100) * 120
   const channel = (n: number) => {
     const k = (n + hue / 30) % 12
     const value = 0.46 - 0.7 * 0.46 * Math.max(-1, Math.min(k - 3, 9 - k, 1))
@@ -326,10 +326,10 @@ export function shade(left: number) {
   return `#${channel(0)}${channel(8)}${channel(4)}`
 }
 
-// 100 squares, 4 rows by 25 columns, one for each percent; they run out from the right.
-export function barSvg(left: number) {
+// 100 squares, 4 rows by 25 columns, one for each percent; they fill up from the left.
+export function barSvg(used: number) {
   const squares = Array.from({ length: 100 }, (_, i) => {
-    const fill = i < left ? shade(left) : '#80808045'
+    const fill = i < used ? shade(used) : '#80808045'
 
     return `<rect x="${Math.floor(i / 4) * 5}" y="${(i % 4) * 4}" width="3.5" height="3" fill="${fill}"/>`
   })
@@ -338,15 +338,15 @@ export function barSvg(left: number) {
 }
 
 // A drawn bar where the surface has vectors, block characters in a terminal.
-function meter(ui: any, left: number) {
+function meter(ui: any, used: number) {
   const { Svg, Text } = ui
   if (!Svg) {
-    const full = Math.round(left / 10)
+    const full = Math.round(used / 10)
 
-    return <Text color={shade(left)}>{'█'.repeat(full) + '░'.repeat(10 - full)}</Text>
+    return <Text color={shade(used)}>{'█'.repeat(full) + '░'.repeat(10 - full)}</Text>
   }
 
-  return <Svg source={barSvg(left)} alt={words.left(left)} width={124} height={15} />
+  return <Svg source={barSvg(used)} alt={words.used(used)} width={124} height={15} />
 }
 
 // Hides the band, or shows it again; the choice is kept. A button does this, so it
@@ -396,17 +396,17 @@ export const register: Register = (on, options) => {
     const busy = await read($, isRefreshing)
 
     const cell = (label: string, w: Win | undefined) => {
-      const left = w ? remaining(w, now) : 0
-      const wait = w?.resetsAt && left < 100 ? until(w.resetsAt, now) : ''
+      const used = w ? usedShare(w, now) : 0
+      const wait = w?.resetsAt && used > 0 ? until(w.resetsAt, now) : ''
 
       return (
         <Box width={40} columnGap={1} alignItems="center">
           <Text dimColor>{label}</Text>
-          {w ? meter(ui, left) : <Text dimColor>{words.noData}</Text>}
+          {w ? meter(ui, used) : <Text dimColor>{words.noData}</Text>}
           {/* As wide as "%100" whatever the number, so the reset times line up. */}
           {w && (
             <Box key="left" width={5} flexShrink={0}>
-              <Text color={shade(left)}>{words.percent(left)}</Text>
+              <Text color={shade(used)}>{words.percent(used)}</Text>
             </Box>
           )}
           {wait && <Text dimColor>{wait}</Text>}

@@ -1,26 +1,26 @@
 # ai-limits
 
-A band above the Claude Code prompt that shows what is **left** of the 5-hour and weekly usage limits of Claude, Codex and Gemini, each read straight from the tool's own CLI.
+A band above the Claude Code prompt that shows how much is **used** of the 5-hour and weekly usage limits of Claude, Codex and Gemini, each read straight from the tool's own CLI.
 
 [Türkçe](README.tr.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/band-dark.svg">
-  <img alt="The ai-limits band: Claude, Codex and Gemini rows with 5-hour and weekly bars, percentages left and time to reset, and a row of running agents" src="docs/band-light.svg">
+  <img alt="The ai-limits band: Claude, Codex and Gemini rows with 5-hour and weekly bars, percentages used and time to reset, and a row of running agents" src="docs/band-light.svg">
 </picture>
 
 *Example values. The interface is in English, or in Turkish if you [choose it](#language).*
 
 ## What it shows
 
-- **One row per tool** that has data: a bar for the 5-hour window and one for the week. In the desktop app each bar is 100 small squares, one per percent left, which run out from the right as the limit is used; a terminal shows block characters. Squares and percentage go from green at 100% to red at 0%. Next to each one is the time until the window resets (`2h 18m`, `3d 23h`). A window whose reset time has passed shows 100%.
+- **One row per tool** that has data: a bar for the 5-hour window and one for the week. In the desktop app each bar is 100 small squares, one per percent used, which fill up from the left as the limit is used; a terminal shows block characters. Squares and percentage go from green at 0% to red at 100%. Next to each one is the time until the window resets (`2h 18m`, `3d 23h`). A window whose reset time has passed shows 0%.
 - **An `Agents` row** when jobs started with the [sidekicks](../sidekicks/) plugin are running in the open project: name, agent and how long it has run. Up to three are listed, with `+N` for the rest.
 
 Limits are read every 5 minutes, and the Claude limit also every time Claude Code reports usage. Running jobs are checked every 10 seconds.
 
 ## Notifications
 
-When less than 10% of a window is left, you get one notification for that window, with the time until it resets. It is not repeated until the window resets.
+When more than 90% of a window is used, you get one notification for that window, with the time until it resets. It is not repeated until the window resets.
 
 It goes through Claude Code's notification channel (the desktop app's, or your terminal's); where there is none, it appears as a toast.
 

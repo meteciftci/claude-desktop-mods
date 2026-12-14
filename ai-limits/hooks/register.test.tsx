@@ -43,7 +43,7 @@ let codexUsed = 45
 const codex = () => CODEX.replace('"usedPercent":45', `"usedPercent":${codexUsed}`)
 const RUNS = 'R|parser|codex|1\nR|bakis|agy|\nR|uc|codex|\nR|dort|codex|\nD|eski|codex|exit=0 out=x\n'
 
-test('the band shows what is left of the six quotas, and warns once about a low one', { options: { language: 'tr' } }, async ($, on) => {
+test('the band shows what is used of the six quotas, and warns once about a low one', { options: { language: 'tr' } }, async ($, on) => {
   const stored = new Map<string, unknown>()
   const told: string[] = []
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -93,7 +93,7 @@ test('the band shows what is left of the six quotas, and warns once about a low 
     surface: 'desktop',
     props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 8, bodyColumns: 100, scroll: { offset: 0, bodyRows: 7 }, view: {} },
   })
-  for (const text of [/^Claude$/, /^Codex$/, /^Gemini$/, /^%88$/, /^%93$/, /^%55$/, /^%5$/, /^%95$/, /^%68$/, /^1sa 30dk$/, /^2sa 0dk$/]) {
+  for (const text of [/^Claude$/, /^Codex$/, /^Gemini$/, /^%12$/, /^%7$/, /^%45$/, /^%95$/, /^%5$/, /^%32$/, /^1sa 30dk$/, /^2sa 0dk$/]) {
     expect(await band.find({ type: 'Text', text })).toBeDefined()
   }
   expect(await band.find({ type: 'Text', text: /%50|\$|secret/ })).toBeUndefined()
@@ -104,7 +104,7 @@ test('the band shows what is left of the six quotas, and warns once about a low 
   expect(await band.find({ type: 'Text', text: /dort/ })).toBeUndefined()
 
   // The Codex week is at 5%: one warning, and not again on the next reading.
-  expect(told.filter(text => text.startsWith('Codex: haftalık limitin %5'))).toHaveLength(1)
+  expect(told.filter(text => text.startsWith('Codex: haftalık limitin %95'))).toHaveLength(1)
   expect(told.some(text => /Claude|Gemini/.test(text))).toBe(false)
 
   // The refresh button reads every tool again at once.
@@ -166,7 +166,7 @@ test('unless set otherwise the band is in English', async ($, on) => {
     surface: 'desktop',
     props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 8, bodyColumns: 100, scroll: { offset: 0, bodyRows: 7 }, view: {} },
   })
-  for (const text of [/^5 hours$/, /^Week$/, /^88%$/, /^no data$/]) {
+  for (const text of [/^5 hours$/, /^Week$/, /^12%$/, /^no data$/]) {
     expect(await band.find({ type: 'Text', text })).toBeDefined()
   }
   // There is no slash command: the band is hidden and shown with its buttons.
@@ -187,7 +187,7 @@ test('only running runs are listed', () => {
   expect(parseRuns(RUNS, 61000).map(run => [run.name, run.seconds])).toEqual([['parser', 60], ['bakis', undefined], ['uc', undefined], ['dort', undefined]])
 })
 
-test('a bar is 100 squares, as many lit as percent left', () => {
+test('a bar is 100 squares, as many lit as percent used', () => {
   expect(barSvg(55).match(/<rect/g)).toHaveLength(100)
   expect(barSvg(55).match(/#80808045/g)).toHaveLength(45)
 })
