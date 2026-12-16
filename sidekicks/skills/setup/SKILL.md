@@ -11,7 +11,7 @@ Set up sidekicks for this machine and project. Report what you find at each step
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/sidekicks.sh" doctor
    ```
 
-   On Windows without WSL: `pwsh -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/sidekicks.ps1" doctor` (or `powershell` instead of `pwsh`). Each line is `ok`, `info`, `warn` or `missing`. Tell the user how to fix every `missing` and `warn` line:
+   On Windows without WSL: `pwsh -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/sidekicks.ps1" doctor` (or `powershell` instead of `pwsh`). Each line is `ok`, `info`, `warn` or `missing`. On Linux servers and containers, also tell the user that if the agents cannot read the project's files, the sandbox is the usual cause and `SIDEKICKS_SANDBOX=off` turns it off (see the README, "Servers and containers"); they decide and set it, not you. Tell the user how to fix every `missing` and `warn` line:
    - Codex CLI: `npm install -g @openai/codex` (Node.js required), then `codex login` in their own terminal. Signing in is interactive, so the user has to do it.
    - Antigravity CLI (optional): installing, updating (`agy update`) and signing in are up to the user.
    - `jq` (only for agy on macOS, Linux and WSL): `brew install jq` or the system's package manager.

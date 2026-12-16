@@ -17,6 +17,8 @@
 #   sidekicks.ps1 clean     <name>|--all                 delete the folder of a run that is not running (--all: every such run)
 #   agy write runs get a shell in agy's sandbox on macOS; SIDEKICKS_AGY_SHELL=0|1 turns it off or on,
 #     SIDEKICKS_AGY_READ=/dir[:/dir] lets sandboxed commands read more of your home folder.
+#   SIDEKICKS_SANDBOX=off runs the agents without a sandbox, with your full access: for servers and containers where the
+#     sandbox cannot start or hides the project's files. Read runs are then read-only by instruction alone (codex).
 #   SIDEKICKS_SKIP_GIT_CHECK=1 lets Codex work in a folder that is not a git repository.
 #   Optional on any command: -Agent codex|agy (default: SIDEKICKS_AGENT, else codex), -Model <model> -Effort <level>
 #     model/effort defaults: SIDEKICKS_MODEL / SIDEKICKS_EFFORT (codex), SIDEKICKS_AGY_MODEL / SIDEKICKS_AGY_EFFORT (agy), else the CLI's own
@@ -60,9 +62,23 @@ if ($Model) { $ModelArgs += @('-m', $Model) }
 # -c values carry no embedded quotes: Windows PowerShell 5.1 drops them when calling a native command, and Codex reads a bare value as a string.
 if ($Effort) { $ModelArgs += @('-c', "model_reasoning_effort=$Effort") }
 $Label = "agent=$Agent model=$(if ($Model) { $Model } else { 'default' }) effort=$(if ($Effort) { $Effort } else { 'default' })"
+$Unsafe = $false
+if ($env:SIDEKICKS_SANDBOX) {
+  if ($env:SIDEKICKS_SANDBOX -in @('off', '0')) { $Unsafe = $true; $Label = "$Label sandbox=off" }
+  elseif ($env:SIDEKICKS_SANDBOX -notin @('on', '1')) { throw "SIDEKICKS_SANDBOX must be on or off, not '$($env:SIDEKICKS_SANDBOX)'" }
+}
 
 function Sandbox([string]$m) {
-  switch ($m) { 'write' { 'workspace-write' } 'read' { 'read-only' } default { throw "expected write|read, got '$m'" } }
+  if ($m -notin @('write', 'read')) { throw "expected write|read, got '$m'" }
+  if ($Unsafe) { return 'danger-full-access' }
+  if ($m -eq 'write') { return 'workspace-write' }
+  return 'read-only'
+}
+
+# Without a sandbox nothing stops Codex from writing in a read run, so it is told not to.
+function Guard([string]$Mode, [string]$Prompt) {
+  if ($Unsafe -and $Mode -eq 'read') { return "This is a read-only task: do not create, change or delete any file.`n`n$Prompt" }
+  return $Prompt
 }
 
 # Literal text, or the contents of a file when given as @path.
@@ -372,7 +388,11 @@ function Start-AgyJob([string]$Dir, [string]$Mode, [string]$SchemaPath, [string]
   $note = 'You cannot run shell commands; use your file reading and search tools. Do not try to build or test.'
   $settings = Join-Path $Dir "settings$n.json"
   $a = @('-p=', '--input-format', 'stream-json', '--output-format', 'stream-json', '--add-dir', $script:Work, '--settings', $settings)
-  if ($Mode -eq 'write' -and (Test-AgyShell)) {
+  if ($Unsafe -and $Mode -eq 'write' -and $env:SIDEKICKS_AGY_SHELL -ne '0') {
+    $a += @('--mode', 'accept-edits')
+    $note = "You can run shell commands, for example to build and test. They are not sandboxed: they run with the user's full access. Change files only inside the workspace and temporary folders, and do not commit. Say in your report what you changed outside the workspace, such as installed packages."
+    $config = @{ enableTerminalSandbox = $false; toolPermission = 'always-proceed'; permissions = @{ deny = @('mcp(*)'); allow = @('read_file(*)') } }
+  } elseif ($Mode -eq 'write' -and (Test-AgyShell)) {
     $a += @('--mode', 'accept-edits', '--sandbox')
     $note = 'You can run shell commands, for example to build and test. They run in a sandbox: they can write only inside the workspace and temporary folders, have no network, and cannot change .git, so do not commit or install packages. Never ask to run a command outside the sandbox: it is refused and ends your run without an answer. Say in your report if the sandbox stopped a command.'
     $allow = @(Get-AgyReads | ForEach-Object { "read_file($_)" })
@@ -382,6 +402,7 @@ function Start-AgyJob([string]$Dir, [string]$Mode, [string]$SchemaPath, [string]
     else { $deny = @('write_file(*)') + $deny; $note = "$note This is a read-only task: do not create or change any file." }
     # Deny rules are what enforce the mode: in print mode --add-dir allows writes, and command allow rules also pass chained commands.
     $config = @{ permissions = @{ deny = $deny } }
+    if ($Unsafe) { $config.permissions.allow = @('read_file(*)') }
   }
   [System.IO.File]::WriteAllText($settings, (ConvertTo-Json -Depth 4 -InputObject $config), $Utf8)
   if ($SchemaPath) { $a += @('--json-schema', $SchemaPath) }
@@ -441,7 +462,7 @@ $Check = @(); if ($env:SIDEKICKS_SKIP_GIT_CHECK -eq '1') { $Check = @('--skip-gi
 # Read-only run with findings.schema.json output.
 function Start-Structured([string]$Dir, [string]$Prompt) {
   if ($Agent -eq 'agy') { Start-AgyJob $Dir 'read' $Schema $Prompt }
-  else { Start-CodexJob $Dir (@('exec', '-C', $Root) + $Check + $ModelArgs + @('-s', 'read-only', '--json', '--output-schema', $Schema)) $Prompt }
+  else { Start-CodexJob $Dir (@('exec', '-C', $Root) + $Check + $ModelArgs + @('-s', (Sandbox 'read'), '--json', '--output-schema', $Schema)) (Guard 'read' $Prompt) }
 }
 
 if ($Cmd -in @('run', 'status')) { Clear-Landed | ForEach-Object { [Console]::Error.WriteLine($_) } }
@@ -530,6 +551,7 @@ function Invoke-Doctor {
   $codex = [bool](Get-Command codex -ErrorAction SilentlyContinue)
   $agy = [bool](Get-Command agy -ErrorAction SilentlyContinue)
   if (Get-Command git -ErrorAction SilentlyContinue) { Say ok git (Probe git @('--version')).Last } else { Say missing git 'git is not installed' }
+  if ($Unsafe) { Say info sandbox 'off (SIDEKICKS_SANDBOX): the agents run with your full access' }
   if (-not $codex -and -not $agy) { Say missing agent 'neither codex nor agy is on PATH; install Codex with: npm install -g @openai/codex' }
   if ($codex) {
     $v = (Probe codex @('--version')).Last
@@ -546,7 +568,7 @@ function Invoke-Doctor {
     $v = (Probe agy @('--version')).Last
     $help = (Probe agy @('--help')).Text
     $want = @('--input-format', '--output-format', '--json-schema', '--conversation', '--settings', '--add-dir', '--mode')
-    if (Test-AgyShell) { $want += '--sandbox' }
+    if (-not $Unsafe -and (Test-AgyShell)) { $want += '--sandbox' }
     $lack = @($want | Where-Object { -not $help.Contains($_) })
     if ($lack.Count) { Say missing agy-flags "agy $v lacks: $($lack -join ' ') (update agy)" } else { Say ok agy "agy $v (sign-in not checked: agy models)" }
   } elseif ($codex) { Say info agy 'not installed (optional)' }
@@ -562,7 +584,7 @@ try { switch ($Cmd) {
     Remove-Item (Join-Path $d 'base') -ErrorAction SilentlyContinue
     if ($Worktree) { New-Worktree $d }
     if ($Agent -eq 'agy') { Start-AgyJob $d $Rest[0] '' $task }
-    else { Start-CodexJob $d (@('exec', '-C', $script:Work) + $Check + $ModelArgs + @('-s', $sb, '--json')) $task }
+    else { Start-CodexJob $d (@('exec', '-C', $script:Work) + $Check + $ModelArgs + @('-s', $sb, '--json')) (Guard $Rest[0] $task) }
   }
   'resume' {
     $sb = Sandbox $Rest[0]; $task = Text $Rest[1]
@@ -572,7 +594,7 @@ try { switch ($Cmd) {
     # A worktree run goes on in its worktree; one removed for having no changes is made again from HEAD.
     if (Read-Line (Join-Path $d 'base')) { New-Worktree $d }
     if ($Agent -eq 'agy') { Start-AgyJob $d $Rest[0] '' $task $sid }
-    else { Start-CodexJob $d (@('exec', 'resume', $sid) + $Check + $ModelArgs + @('-c', "sandbox_mode=$sb", '--json')) $task }
+    else { Start-CodexJob $d (@('exec', 'resume', $sid) + $Check + $ModelArgs + @('-c', "sandbox_mode=$sb", '--json')) (Guard $Rest[0] $task) }
   }
   'audit' {
     $focus = Text $Rest[0]; $d = RunDir $Name
@@ -613,7 +635,9 @@ plainly in summary and leave findings empty. Write summary as a short ship / do-
     if ($Model) { $reviewArgs += @('-c', "model=$Model") }
     if ($Effort) { $reviewArgs += @('-c', "model_reasoning_effort=$Effort") }
     # codex review takes a target option or instructions, never both: with instructions the target goes into the text.
-    if ($extra) { $reviewArgs += "$extra`n`nReview $(Target-Text $parsed.Target)." }
+    # codex review has no -s option. With a target flag there is no prompt to carry the read-only rule.
+    if ($Unsafe) { $reviewArgs += @('-c', 'sandbox_mode=danger-full-access') }
+    if ($extra) { $reviewArgs += Guard 'read' "$extra`n`nReview $(Target-Text $parsed.Target)." }
     elseif ($parsed.Target.Count) { $reviewArgs += $parsed.Target }
     else { $reviewArgs += '--uncommitted' }
     $d = RunDir $Name

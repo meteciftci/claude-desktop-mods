@@ -42,7 +42,7 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"agy report","co
 EOF
 chmod +x "$T/bin/codex" "$T/bin/agy"
 export PATH="$T/bin:$PATH" SIDEKICKS_LOG="$T/log"
-unset STUB_QUIET STUB_LOGIN STUB_AGY_OLD SIDEKICKS_AGY_SHELL SIDEKICKS_AGY_READ SIDEKICKS_AGENT SIDEKICKS_MODEL SIDEKICKS_EFFORT SIDEKICKS_AGY_MODEL SIDEKICKS_AGY_EFFORT SIDEKICKS_ROOT SIDEKICKS_SKIP_GIT_CHECK
+unset SIDEKICKS_SANDBOX STUB_QUIET STUB_LOGIN STUB_AGY_OLD SIDEKICKS_AGY_SHELL SIDEKICKS_AGY_READ SIDEKICKS_AGENT SIDEKICKS_MODEL SIDEKICKS_EFFORT SIDEKICKS_AGY_MODEL SIDEKICKS_AGY_EFFORT SIDEKICKS_ROOT SIDEKICKS_SKIP_GIT_CHECK
 
 FAIL=0
 check() { # $1=description, rest=command that must succeed
@@ -184,6 +184,29 @@ suite() { # $1=sh|ps
   if [ "$kind" = sh ]; then SIDEKICKS_AGY_SHELL=1 X -a agy -w run sh5 write task >/dev/null 2>&1; else SIDEKICKS_AGY_SHELL=1 X run sh5 write task -Agent agy -Worktree >/dev/null 2>&1; fi
   X wait sh5 >/dev/null 2>&1
   check "and in a worktree run the repository" said "read_file(.*/proj-$kind/.git)"
+  X clean --all >/dev/null 2>&1
+
+  # without a sandbox
+  local RO="This is a read-only task: do not create"
+  told() { said "$RO" || grep -q -- "$RO" ".sidekicks-runs/$1"/prompt* 2>/dev/null; }   # sidekicks.ps1 sends prompts on stdin
+  : >"$SIDEKICKS_LOG"; SIDEKICKS_SANDBOX=off X run u1 write task >/dev/null 2>&1; X wait u1 >/dev/null 2>&1
+  check "SIDEKICKS_SANDBOX=off runs Codex with full access" eval 'logged danger-full-access && fails logged workspace-write && fails told u1'
+  check "and the run says so" eval 'grep -q "sandbox=off" .sidekicks-runs/u1/model0'
+  : >"$SIDEKICKS_LOG"; SIDEKICKS_SANDBOX=off X resume u1 read more >/dev/null 2>&1; X wait u1 >/dev/null 2>&1
+  check "a read resume gets full access and is told not to write" eval 'said "sandbox_mode=.*danger-full-access" && told u1'
+  : >"$SIDEKICKS_LOG"; SIDEKICKS_SANDBOX=off X audit u2 focus >/dev/null 2>&1; X wait u2 >/dev/null 2>&1
+  check "so does an audit" eval 'logged danger-full-access && fails logged read-only && told u2'
+  : >"$SIDEKICKS_LOG"; SIDEKICKS_SANDBOX=off X review u3 >/dev/null 2>&1; X wait u3 >/dev/null 2>&1
+  check "and a review" said "sandbox_mode=.*danger-full-access"
+  SIDEKICKS_SANDBOX=off agy_run u4 write
+  check "an agy write run gets an unsandboxed shell" eval 'fails logged --sandbox && said always-proceed && fails said "command(\*)"'
+  SIDEKICKS_SANDBOX=off agy_run u5 read
+  check "an agy read run still gets no shell and no writes" eval 'said "command(\*)" && said "write_file(\*)" && said "read_file(\*)"'
+  SIDEKICKS_SANDBOX=off SIDEKICKS_AGY_SHELL=0 agy_run u6 write
+  check "SIDEKICKS_AGY_SHELL=0 still turns the shell off" eval 'said "command(\*)" && fails said always-proceed'
+  out="$(SIDEKICKS_SANDBOX=off STUB_AGY_OLD=old SIDEKICKS_AGY_SHELL=1 X doctor 2>&1)"
+  check "doctor says the sandbox is off and does not ask agy for one" eval 'has "$out" "info sandbox" && fails has "$out" "missing agy-flags"'
+  check "an unknown SIDEKICKS_SANDBOX value is refused" eval '! SIDEKICKS_SANDBOX=of X run u7 read task'
   X clean --all >/dev/null 2>&1
 
   # doctor

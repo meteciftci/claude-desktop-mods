@@ -111,7 +111,7 @@ Runs are detached, so they survive the shell that started them. Claude is told t
 
 Codex is the default. Ask for it ("give this to Antigravity", "get a Gemini review"), pass `-a agy` (`-Agent agy` on Windows), or set `SIDEKICKS_AGENT=agy`. Commands, run directories and the findings format are the same; `resume` stays with the agent that created the run. The limits differ:
 
-- **No MCP tools**, in any mode, and no shell except in `write` runs on macOS. `audit`, `challenge`, `review` and `read` runs cannot write files either. The wrapper sets this in a settings file passed for that run only; your own agy settings are not changed. It never uses `--dangerously-skip-permissions`.
+- **No MCP tools**, in any mode, and no shell except in `write` runs on macOS. `audit`, `challenge`, `review` and `read` runs cannot write files either. The wrapper sets this in a settings file passed for that run only; your own agy settings are not changed. It never uses `--dangerously-skip-permissions`. These limits are loosened by [`SIDEKICKS_SANDBOX=off`](#servers-and-containers).
 - **The macOS shell** runs in agy's terminal sandbox (`--sandbox`), so agy can build and test its own work. Tried with agy 1.5.21: commands could write in the project (or the run's worktree) and `/tmp`; writing elsewhere in the home folder, reading there or in `~/.config`, the network and writing to `.git` were refused. Files in the project, `.env` included, can be read. A request to run something outside the sandbox is refused and ends the run without an answer. Command allow rules in your own agy settings still apply and may let those commands out of it.
 - The sandbox hides the home folder, so the wrapper grants reading the `bin`, `lib`, `libexec` and `include` folders of common toolchains installed there, and a worktree's repository. Add others with `SIDEKICKS_AGY_READ=/dir[:/dir]`. `SIDEKICKS_AGY_SHELL=0` turns the shell off; `1` turns it on on Linux or Windows, which has not been tried.
 - For `challenge` and `review`, which have no shell, the wrapper puts the diff into the prompt.
@@ -119,6 +119,21 @@ Codex is the default. Ask for it ("give this to Antigravity", "get a Gemini revi
 - agy exits 0 even when a tool was denied. The wrapper reports a missing result as a failure and lists refused tools as `denied=` in `done`.
 
 Tested with agy 1.5.20 and 1.5.21 and the bash wrapper, including a worktree run landed into a project with its own uncommitted changes. The PowerShell agy path has only been run against the test stand-ins.
+
+### Servers and containers
+
+On a Linux server, in a container or over SSH, the agents' sandbox may fail to start or may hide files: commands end with `bwrap` or `landlock` errors, or the report says the project could not be read. Turn the sandbox off with `SIDEKICKS_SANDBOX=off`, for every Claude Code session on that machine in `~/.claude/settings.json`, or for one project in `.claude/settings.local.json`:
+
+```json
+{ "env": { "SIDEKICKS_SANDBOX": "off" } }
+```
+
+Then start a new session. **The agents then run with your user's full access**: they can read and change any file you can, use the network and run any command without asking. Use it only on a machine or container where that is acceptable.
+
+- Codex runs with `danger-full-access`. `read`, `audit`, `challenge` and `review` runs are then read-only by instruction alone, so look at `git status` after them.
+- agy `write` runs get a shell on every system, without the terminal sandbox (`SIDEKICKS_AGY_SHELL=0` still turns it off). Its other runs still get no shell and no file writes, but may read outside the project. MCP tools stay denied.
+- A worktree (`-w`) no longer keeps an agent away from your files; it is only where it is told to work.
+- `status` marks such runs with `sandbox=off`, and `doctor` says the sandbox is off.
 
 ### Model and effort
 
@@ -163,7 +178,7 @@ Codex only works inside a git repository (or a folder it trusts). To let it work
 - The wrapper runs your locally installed `codex` command in your project directory. Codex sends your task text and the code it reads to OpenAI under your own Codex account, as it does when you run it yourself.
 - With `-a agy`, your task text and the code it reads go to Google under your own Antigravity account instead (and to the provider of the model you pick, as agy handles it).
 - With `-a agy`, `write` runs on macOS may run shell commands, in agy's sandbox as described above; what they print goes to Google too.
-- Codex `write` runs use Codex's `workspace-write` sandbox and can edit files in the project. `audit`, `challenge` and `read` runs use the `read-only` sandbox.
+- Codex `write` runs use Codex's `workspace-write` sandbox and can edit files in the project. `audit`, `challenge` and `read` runs use the `read-only` sandbox. With `SIDEKICKS_SANDBOX=off`, which only you set, there is no sandbox at all.
 - The only files the plugin writes are under `.sidekicks-runs/` in your project.
 
 ## Compared with the official Codex plugin

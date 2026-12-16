@@ -20,6 +20,8 @@
 #   sidekicks.sh clean  <name>|--all                    delete the folder of a run that is not running (--all: every such run)
 # agy write runs get a shell in agy's sandbox on macOS; SIDEKICKS_AGY_SHELL=0|1 turns it off or on,
 #   SIDEKICKS_AGY_READ=/dir[:/dir] lets sandboxed commands read more of your home folder.
+# SIDEKICKS_SANDBOX=off runs the agents without a sandbox, with your full access: for servers and containers where the
+#   sandbox cannot start or hides the project's files. Read runs are then read-only by instruction alone (codex).
 # SIDEKICKS_SKIP_GIT_CHECK=1 lets Codex work in a folder that is not a git repository.
 # A task, focus or instruction given as @path is read from that file.
 set -euo pipefail
@@ -28,7 +30,7 @@ SCHEMA="$HERE/findings.schema.json"
 ROOT="${SIDEKICKS_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"; cd "$ROOT"
 AGENT=""; MODEL=""; EFFORT=""; WORKTREE=""; RUNS="$ROOT/.sidekicks-runs"
 WORK="$ROOT"   # where the agent works: the project, or the run's own worktree
-usage() { sed -n 2,24p "$0" >&2; exit 2; }
+usage() { sed -n 2,26p "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     -a|--agent)  [ $# -ge 2 ] || usage; AGENT="$2"; shift 2;;
@@ -60,7 +62,18 @@ OPTS=(); RC=(); AG=()   # codex exec takes -m, codex review takes -c model=...
 [ -n "$MODEL" ] && { OPTS+=(-m "$MODEL"); RC+=(-c "model=\"$MODEL\""); AG+=(--model "$MODEL"); }
 [ -n "$EFFORT" ] && { OPTS+=(-c "model_reasoning_effort=\"$EFFORT\""); RC+=(-c "model_reasoning_effort=\"$EFFORT\""); AG+=(--effort "$EFFORT"); }
 LABEL="agent=$AGENT model=${MODEL:-default} effort=${EFFORT:-default}"
-sandbox() { case "$1" in write) echo workspace-write;; read) echo read-only;; *) echo "expected write|read, got '$1'" >&2; exit 2;; esac; }
+case "${SIDEKICKS_SANDBOX:-}" in
+  ''|on|1) UNSAFE="";;
+  off|0) UNSAFE=1; LABEL="$LABEL sandbox=off";;
+  *) echo "SIDEKICKS_SANDBOX must be on or off, not '$SIDEKICKS_SANDBOX'" >&2; exit 2;;
+esac
+sandbox() {
+  case "$1" in write|read) ;; *) echo "expected write|read, got '$1'" >&2; exit 2;; esac
+  if [ -n "$UNSAFE" ]; then echo danger-full-access; elif [ "$1" = write ]; then echo workspace-write; else echo read-only; fi
+}
+# Without a sandbox nothing stops Codex from writing in a read run, so it is told not to.
+READONLY="This is a read-only task: do not create, change or delete any file."
+guard() { if [ -n "$UNSAFE" ] && [ "$1" = read ]; then printf '%s\n\n%s' "$READONLY" "$2"; else printf '%s' "$2"; fi; }   # $1=write|read $2=prompt
 text() { case "$1" in @*) cat "${1#@}";; *) printf '%s' "$1";; esac; }   # literal text or @file
 stamp() { LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null; }   # start time: tells a process from a later one with the same id
 alive() { # $1=run dir
@@ -292,7 +305,11 @@ agy_start() { # $1=dir $2=write|read $3=schema path or "" $4=prompt $5=session i
   local d="$1" n; n=$(find "$d" -maxdepth 1 -name 'events*.jsonl' | wc -l | tr -d ' ')
   local deny='"command(*)","mcp(*)"' note="You cannot run shell commands; use your file reading and search tools. Do not try to build or test."
   local a=(agy -p= --input-format stream-json --output-format stream-json --add-dir "$WORK" --settings "$d/settings$n.json")
-  if [ "$2" = write ] && agy_shell; then
+  if [ -n "$UNSAFE" ] && [ "$2" = write ] && [ "${SIDEKICKS_AGY_SHELL:-}" != 0 ]; then
+    a+=(--mode accept-edits)
+    note="You can run shell commands, for example to build and test. They are not sandboxed: they run with the user's full access. Change files only inside the workspace and temporary folders, and do not commit. Say in your report what you changed outside the workspace, such as installed packages."
+    echo '{"enableTerminalSandbox":false,"toolPermission":"always-proceed","permissions":{"deny":["mcp(*)"],"allow":["read_file(*)"]}}' >"$d/settings$n.json"
+  elif [ "$2" = write ] && agy_shell; then
     a+=(--mode accept-edits --sandbox)
     note="You can run shell commands, for example to build and test. They run in a sandbox: they can write only inside the workspace and temporary folders, have no network, and cannot change .git, so do not commit or install packages. Never ask to run a command outside the sandbox: it is refused and ends your run without an answer. Say in your report if the sandbox stopped a command."
     agy_reads | jq -Rsc '{enableTerminalSandbox:true,toolPermission:"proceed-in-sandbox",permissions:{deny:["mcp(*)"],allow:(split("\n")|map(select(length>0))|unique|map("read_file(\(.))"))}}' >"$d/settings$n.json"
@@ -300,7 +317,7 @@ agy_start() { # $1=dir $2=write|read $3=schema path or "" $4=prompt $5=session i
     if [ "$2" = write ]; then a+=(--mode accept-edits)
     else deny="\"write_file(*)\",$deny"; note="$note This is a read-only task: do not create or change any file."; fi
     # Deny rules are what enforce the mode: in print mode --add-dir allows writes, and command allow rules also pass chained commands.
-    echo "{\"permissions\":{\"deny\":[$deny]}}" >"$d/settings$n.json"
+    echo "{\"permissions\":{\"deny\":[$deny]${UNSAFE:+,\"allow\":[\"read_file(*)\"]}}}" >"$d/settings$n.json"
   fi
   [ -n "$3" ] && a+=(--json-schema "$3")
   [ -n "${5:-}" ] && a+=(--conversation "$5")
@@ -339,7 +356,7 @@ parse_target() { # reads a leading target option into TGT (empty if none) and it
 CHECK=(); [ "${SIDEKICKS_SKIP_GIT_CHECK:-}" = 1 ] && CHECK=(--skip-git-repo-check)
 structured() { # $1=dir $2=prompt: read-only run with findings.schema.json output
   if [ "$AGENT" = agy ]; then agy_start "$1" read "$SCHEMA" "$2"
-  else start "$1" codex exec -C "$ROOT" ${CHECK[@]+"${CHECK[@]}"} ${OPTS[@]+"${OPTS[@]}"} -s read-only --json --output-schema "$SCHEMA" "$2"; fi
+  else start "$1" codex exec -C "$ROOT" ${CHECK[@]+"${CHECK[@]}"} ${OPTS[@]+"${OPTS[@]}"} -s "$(sandbox read)" --json --output-schema "$SCHEMA" "$(guard read "$2")"; fi
 }
 # One line each: "ok|info|warn|missing <id>: <text>". Exits 1 when something is missing.
 say() { printf '%s %s: %s\n' "$1" "$2" "$3"; [ "$1" != missing ] || BAD=1; }
@@ -352,6 +369,7 @@ doctor() {
   command -v codex >/dev/null && codex=1; command -v agy >/dev/null && agy=1
   if command -v git >/dev/null; then say ok git "$(git --version)"; else say missing git "git is not installed"; fi
   [ -n "$codex$agy" ] || say missing agent "neither codex nor agy is on PATH; install Codex with: npm install -g @openai/codex"
+  [ -z "$UNSAFE" ] || say info sandbox "off (SIDEKICKS_SANDBOX): the agents run with your full access"
   if [ -n "$codex" ]; then
     v=$(codex --version </dev/null 2>&1 | tail -n 1) || v="version unknown"
     lack=$(lists "$(codex exec --help </dev/null 2>&1)" --json --output-schema --sandbox resume)
@@ -365,7 +383,7 @@ doctor() {
   if [ -n "$agy" ]; then
     v=$(agy --version </dev/null 2>&1 | tail -n 1) || v="version unknown"
     local want=(--input-format --output-format --json-schema --conversation --settings --add-dir --mode)
-    ! agy_shell || want+=(--sandbox)
+    [ -n "$UNSAFE" ] || ! agy_shell || want+=(--sandbox)
     lack=$(lists "$(agy --help </dev/null 2>&1)" "${want[@]}")
     if [ -n "$lack" ]; then say missing agy-flags "agy $v lacks: ${lack}(update agy)"; else say ok agy "agy $v (sign-in not checked: agy models)"; fi
     if command -v jq >/dev/null; then say ok jq "$(jq --version)"; else say missing jq "agy needs jq (macOS: brew install jq)"; fi
@@ -421,14 +439,14 @@ case "$cmd" in
           [ ! -d "$RUNS/$1/wt" ] || busy "$RUNS/$1" || { echo "run '$1' has a worktree that was not landed; land or clean it first, or resume it" >&2; exit 1; }
           rundir "$1"; d="$D"; rm -f "$d/base"; [ -z "$WORKTREE" ] || wt_make "$d"
           if [ "$AGENT" = agy ]; then agy_start "$d" "$2" "" "$task"
-          else start "$d" codex exec -C "$WORK" ${CHECK[@]+"${CHECK[@]}"} ${OPTS[@]+"${OPTS[@]}"} -s "$sb" --json "$task"; fi;;
+          else start "$d" codex exec -C "$WORK" ${CHECK[@]+"${CHECK[@]}"} ${OPTS[@]+"${OPTS[@]}"} -s "$sb" --json "$(guard "$2" "$task")"; fi;;
   resume) [ $# -ge 3 ] || usage; sb=$(sandbox "$2"); task=$(text "$3")
           [ -s "$RUNS/$1/session" ] || { echo "no session recorded for '$1' (still running, or it never started; see: sidekicks.sh status $1)" >&2; exit 1; }
           rundir "$1"; d="$D"; sid="$SID"
           # A worktree run goes on in its worktree; one removed for having no changes is made again from HEAD.
           if [ -s "$d/base" ]; then wt_make "$d"; fi
           if [ "$AGENT" = agy ]; then agy_start "$d" "$2" "" "$task" "$sid"
-          else start "$d" codex exec resume "$sid" ${CHECK[@]+"${CHECK[@]}"} ${OPTS[@]+"${OPTS[@]}"} -c "sandbox_mode=\"$sb\"" --json "$task"; fi;;
+          else start "$d" codex exec resume "$sid" ${CHECK[@]+"${CHECK[@]}"} ${OPTS[@]+"${OPTS[@]}"} -c "sandbox_mode=\"$sb\"" --json "$(guard "$2" "$task")"; fi;;
   audit)  [ $# -ge 2 ] || usage; focus=$(text "$2"); rundir "$1"; d="$D"
           prompt="Code review (read-only). $focus
 Report each finding with a concrete scenario and file:line. Mark anything you are not sure of as confidence=possible."
@@ -465,6 +483,8 @@ $diff"
 Review $(target ${TGT[@]+"${TGT[@]}"}).")
           elif [ ${#TGT[@]} -gt 0 ]; then args=("${TGT[@]}")
           else args=(--uncommitted); fi
+          # codex review has no -s option. With a target flag there is no prompt to carry the read-only rule.
+          if [ -n "$UNSAFE" ]; then RC+=(-c 'sandbox_mode="danger-full-access"'); [ -z "$extra" ] || args=("$(guard read "${args[0]}")"); fi
           rundir "$name"; d="$D"; echo "$LABEL" >"$d/model-review"; echo codex >"$d/agent"
           ( ( set +e; job_pid "$d"; nohup codex review ${RC[@]+"${RC[@]}"} "${args[@]}" </dev/null >"$d/review.md" 2>"$d/review.err"; echo "exit=$? out=$d/review.md" >"$d/done" ) >/dev/null 2>&1 & )
           launched "$d"
