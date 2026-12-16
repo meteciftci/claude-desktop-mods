@@ -1,7 +1,7 @@
 {
   "name": "sidekicks",
   "displayName": "Sidekicks",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Codex or Antigravity as a background helper agent. Use: say \"have Codex do this\", or /sidekicks:run, /sidekicks:review, /sidekicks:status.",
   "author": {
     "name": "meteciftci",

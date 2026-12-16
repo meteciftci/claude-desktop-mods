@@ -500,8 +500,11 @@ function Read-CodexLimits {
   try {
     $p.BeginErrorReadLine()
     # The app server drops a request on end of input, so the input stays open until the answer is there.
-    foreach ($l in @('{"id":1,"method":"initialize","params":{"clientInfo":{"name":"sidekicks","version":"1"}}}', '{"method":"initialized","params":{}}', '{"id":2,"method":"account/rateLimits/read","params":{}}')) { $p.StandardInput.WriteLine($l) }
-    $p.StandardInput.Flush()
+    # A server that has already answered and gone makes the write fail; its answer is still read.
+    try {
+      foreach ($l in @('{"id":1,"method":"initialize","params":{"clientInfo":{"name":"sidekicks","version":"1"}}}', '{"method":"initialized","params":{}}', '{"id":2,"method":"account/rateLimits/read","params":{}}')) { $p.StandardInput.WriteLine($l) }
+      $p.StandardInput.Flush()
+    } catch { }
     $next = $p.StandardOutput.ReadLineAsync()
     $until = (Get-Date).AddSeconds(15)
     while ((Get-Date) -lt $until) {
