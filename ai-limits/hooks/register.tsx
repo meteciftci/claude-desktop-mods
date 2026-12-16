@@ -95,7 +95,13 @@ export const CODEX_SCRIPT =
   'codex -s read-only -a never app-server 2>/dev/null'
 
 // The Antigravity CLI answers /usage in print mode without starting a conversation.
-export const AGY_SCRIPT = PATH_SETUP + 'agy -p /usage --output-format json </dev/null 2>/dev/null'
+// On Linux it reads its sign-in from a token file only in an SSH session: where
+// the SSH variables are missing and such a file is there, it is told it is in one.
+const AGY_SIGNIN =
+  'if [ "$(uname -s)" = Linux ] && [ -z "$SSH_CONNECTION$SSH_CLIENT$SSH_TTY" ]; then ' +
+  'for f in "$HOME"/.gemini/antigravity-cli/antigravity-oauth-token*; do ' +
+  '[ ! -s "$f" ] || export SSH_CONNECTION="127.0.0.1 0 127.0.0.1 22"; done; fi; '
+export const AGY_SCRIPT = PATH_SETUP + AGY_SIGNIN + 'agy -p /usage --output-format json </dev/null 2>/dev/null'
 
 function sorted(list: { minutes: number; win: Win }[]): Quota {
   return {

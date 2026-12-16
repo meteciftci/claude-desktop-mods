@@ -382,7 +382,16 @@ function Get-AgyReads {
   return @($reads | Where-Object { $_ } | Sort-Object -Unique)
 }
 
+# On Linux agy reads its sign-in from a token file only in an SSH session, and asks to sign in again where the SSH
+# variables are missing (as in a Claude Code session on a server). With such a file there, it is told it is in one.
+function Set-AgySignin {
+  if (-not $IsLinux -or $env:SSH_CONNECTION -or $env:SSH_CLIENT -or $env:SSH_TTY -or -not $env:HOME) { return }
+  $files = Get-ChildItem -Path (Join-Path $env:HOME '.gemini/antigravity-cli') -Filter 'antigravity-oauth-token*' -ErrorAction SilentlyContinue
+  if (@($files | Where-Object { $_.Length -gt 0 }).Count) { $env:SSH_CONNECTION = '127.0.0.1 0 127.0.0.1 22' }
+}
+
 function Start-AgyJob([string]$Dir, [string]$Mode, [string]$SchemaPath, [string]$Prompt, [string]$Sid) {
+  Set-AgySignin
   $n = @(Get-ChildItem -Path $Dir -Filter 'events*.jsonl' -ErrorAction SilentlyContinue).Count
   $deny = @('command(*)', 'mcp(*)')
   $note = 'You cannot run shell commands; use your file reading and search tools. Do not try to build or test.'
@@ -509,6 +518,7 @@ function Read-CodexLimits {
   return @()
 }
 function Read-AgyLimits {   # only the Gemini group counts; the other models have a group of their own
+  Set-AgySignin
   try { $lines = @('' | & agy -p /usage --output-format json 2>$null) } catch { return @() }
   [array]::Reverse($lines)
   foreach ($line in $lines) {

@@ -36,7 +36,7 @@ Başka bir şey kurmanız gerekmez; her araca doğrudan sorulur.
 | Codex | `codex app-server`, `account/rateLimits/read` yöntemi | oturum açılmış Codex CLI |
 | Gemini | `agy -p /usage --output-format json` (Gemini model grubu) | oturum açılmış Antigravity CLI |
 
-- `agy` çağrısı `/usage` komutunu konuşma başlatmadan yanıtlar, kota harcamaz.
+- `agy` çağrısı `/usage` komutunu konuşma başlatmadan yanıtlar, kota harcamaz. Linux'ta `agy`, token dosyasındaki oturumu yalnız SSH oturumunda okur; SSH değişkenleri yoksa ve dosya varsa çağrı `SSH_CONNECTION` değişkenini ayarlar.
 - Masaüstü uygulaması giriş kabuğunuzun `PATH`'i olmadan başlar; eklenti bu yüzden `PATH`'i giriş kabuğunuza (`$SHELL -lc`) sorar, ayrıca `/opt/homebrew/bin`, `/usr/local/bin` ve `~/.local/bin` klasörlerine bakar. Homebrew, npm ya da bir Node sürüm yöneticisiyle kurulmuş CLI'lar bulunur.
 - Kurulu olmayan, oturumu açık olmayan ya da yavaş bir araç ötekileri bekletmez; yanıt verene kadar satırı görünmez. Bir dönemi eksik gelen okuma, o dönemin son değerini korur.
 

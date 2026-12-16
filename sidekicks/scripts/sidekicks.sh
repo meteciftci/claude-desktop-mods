@@ -301,7 +301,17 @@ agy_reads() {
   [ "$WORK" = "$ROOT" ] || (cd "$WORK" && cd "$(git rev-parse --git-common-dir)" && pwd) 2>/dev/null || true
   printf '%s\n' "${SIDEKICKS_AGY_READ:-}" | tr ':' '\n'
 }
+# On Linux agy reads its sign-in from a token file only in an SSH session, and asks to sign in again where the SSH
+# variables are missing (as in a Claude Code session on a server). With such a file there, it is told it is in one.
+agy_signin() {
+  local f
+  [ "$(uname -s)" = Linux ] && [ -z "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ] || return 0
+  for f in "${HOME:-}"/.gemini/antigravity-cli/antigravity-oauth-token*; do
+    [ ! -s "$f" ] || export SSH_CONNECTION="127.0.0.1 0 127.0.0.1 22"
+  done
+}
 agy_start() { # $1=dir $2=write|read $3=schema path or "" $4=prompt $5=session id or ""
+  agy_signin
   local d="$1" n; n=$(find "$d" -maxdepth 1 -name 'events*.jsonl' | wc -l | tr -d ' ')
   local deny='"command(*)","mcp(*)"' note="You cannot run shell commands; use your file reading and search tools. Do not try to build or test."
   local a=(agy -p= --input-format stream-json --output-format stream-json --add-dir "$WORK" --settings "$d/settings$n.json")
@@ -406,6 +416,7 @@ codex_read() {
   rm -f "$f"
 }
 agy_read() { # only the Gemini group counts; the other models have a group of their own
+  agy_signin
   agy -p /usage --output-format json </dev/null 2>/dev/null | jq -Rr 'fromjson? | .command.data.groups[]? | select((.name // "") | test("^gemini"; "i")) | .buckets[]? | select(.remaining_fraction != null) | "\((100 - .remaining_fraction * 100) | round) \(if .window == "5h" then 300 elif .window == "weekly" then 10080 else 0 end)"' || true
 }
 limits() { # a reading is kept for 2 minutes: Codex takes a few seconds to answer

@@ -156,7 +156,7 @@ Worktrees do not pile up. Every way out removes the worktree and its git record:
 
 `tail <name> [lines]` shows a run's latest events and how long ago it last wrote, to tell a slow run from a stuck one.
 
-`limits` shows how much of each agent's 5-hour and weekly limit is used, for example `codex: 5h=45% week=95% HIGH` (`HIGH` is past 90%), read the way the [ai-limits](../ai-limits/) plugin does it: from Codex's app server and from `agy -p /usage` (the Gemini group). It takes a few seconds and is kept for 2 minutes. Claude is told to run it before handing work out, and to pick the agent with room.
+`limits` shows how much of each agent's 5-hour and weekly limit is used, for example `codex: 5h=45% week=95% HIGH` (`HIGH` is past 90%), read the way the [ai-limits](../ai-limits/) plugin does it: from Codex's app server and from `agy -p /usage` (the Gemini group). It takes a few seconds and is kept for 2 minutes. Claude is told to run it before handing work out, and to pick the agent with room. On Linux `agy` reads a sign-in kept in a token file only in an SSH session, so where the SSH variables are missing and the file is there, the wrapper sets `SSH_CONNECTION`. This goes for agy runs too.
 
 `cancel <name>` stops a running job; a `write` run may leave files half changed, so look at `git diff`. On Windows a cancelled run usually cannot be resumed. `clean <name>` or `clean --all` deletes the folders of runs that are not running, reports and session ids included.
 

@@ -36,7 +36,7 @@ Nothing else needs to be installed: each tool is asked directly.
 | Codex | `codex app-server`, method `account/rateLimits/read` | the Codex CLI, signed in |
 | Gemini | `agy -p /usage --output-format json` (the Gemini model group) | the Antigravity CLI, signed in |
 
-- The `agy` call answers the `/usage` command without starting a conversation or using any quota.
+- The `agy` call answers the `/usage` command without starting a conversation or using any quota. On Linux `agy` reads a sign-in kept in a token file only in an SSH session, so where the SSH variables are missing and the file is there, the call sets `SSH_CONNECTION`.
 - The desktop app starts without your login shell's `PATH`, so the plugin asks your login shell (`$SHELL -lc`) for it and also looks in `/opt/homebrew/bin`, `/usr/local/bin` and `~/.local/bin`. CLIs installed through Homebrew, npm or a Node version manager are found.
 - A tool that is not installed, not signed in or slow does not block the others; its row is left out until it answers. A reading that misses one window keeps the last value of that window.
 

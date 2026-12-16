@@ -35,7 +35,7 @@ case "$1" in
   --help) echo "--input-format --output-format --json-schema --conversation --settings --add-dir --mode ${STUB_AGY_OLD:-"--sandbox"}"; exit 0;;
 esac
 cat >>"$SIDEKICKS_LOG"; echo "cwd=$PWD" >>"$SIDEKICKS_LOG"
-printf '%s\n' "$@" >>"$SIDEKICKS_LOG"
+printf '%s\n' "$@" "ssh=${SSH_CONNECTION:-}" >>"$SIDEKICKS_LOG"
 while [ $# -gt 0 ]; do [ "$1" = --settings ] && cat "$2" >>"$SIDEKICKS_LOG"; shift; done
 [ -n "$STUB_WRITE" ] && echo changed >"$STUB_WRITE"
 echo '{"event":"result","result":{"status":"SUCCESS","response":"agy report","conversation_id":"A1"}}'
@@ -185,6 +185,18 @@ suite() { # $1=sh|ps
   X wait sh5 >/dev/null 2>&1
   check "and in a worktree run the repository" said "read_file(.*/proj-$kind/.git)"
   X clean --all >/dev/null 2>&1
+
+  # the agy sign-in on a Linux server: uname is stubbed, which only sidekicks.sh asks
+  if [ "$kind" = sh ] || [ "$(uname -s)" = Linux ]; then
+    mkdir -p "$T/linux" "$T/signin/.gemini/antigravity-cli"
+    printf '#!/bin/sh\necho Linux\n' >"$T/linux/uname"; chmod +x "$T/linux/uname"
+    signin() { : >"$SIDEKICKS_LOG"; ( unset SSH_CONNECTION SSH_CLIENT SSH_TTY; HOME="$T/signin" PATH="$T/linux:$PATH" XA run "$1" read task && X wait "$1" ) >/dev/null 2>&1; }
+    signin s1
+    check "without a token file agy's environment is left alone" grep -qx "ssh=" "$SIDEKICKS_LOG"
+    echo token >"$T/signin/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+    signin s2
+    check "with one, agy is told it is in an SSH session" grep -q "^ssh=127" "$SIDEKICKS_LOG"
+  fi
 
   # without a sandbox
   local RO="This is a read-only task: do not create"
