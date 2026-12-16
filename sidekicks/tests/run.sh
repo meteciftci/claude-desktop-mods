@@ -191,6 +191,7 @@ suite() { # $1=sh|ps
     mkdir -p "$T/linux" "$T/signin/.gemini/antigravity-cli"
     printf '#!/bin/sh\necho Linux\n' >"$T/linux/uname"; chmod +x "$T/linux/uname"
     signin() { : >"$SIDEKICKS_LOG"; ( unset SSH_CONNECTION SSH_CLIENT SSH_TTY; HOME="$T/signin" PATH="$T/linux:$PATH" XA run "$1" read task && X wait "$1" ) >/dev/null 2>&1; }
+    rm -f "$T/signin/.gemini/antigravity-cli/"*   # the other wrapper's turn left one
     signin s1
     check "without a token file agy's environment is left alone" grep -qx "ssh=" "$SIDEKICKS_LOG"
     echo token >"$T/signin/.gemini/antigravity-cli/antigravity-oauth-token-unified"
