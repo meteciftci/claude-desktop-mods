@@ -310,24 +310,39 @@ agy_signin() {
     [ ! -s "$f" ] || export SSH_CONNECTION="127.0.0.1 0 127.0.0.1 22"
   done
 }
+# MCP tools are denied. With a Lore server configured, its three read tools (get_context, search, read) are the one exception. A deny rule
+# beats an allow rule in agy and only "mcp(*)" or "mcp(<server>/*)" can be a wildcard, so mcp(*) cannot be kept next to the allow rules:
+# every other configured server is denied by name, and so is every Lore tool but the three. Without Lore nothing changes.
+agy_mcp() { # sets MCP_DENY and MCP_ALLOW, JSON list items
+  local s lore= others=
+  MCP_DENY='"mcp(*)"'; MCP_ALLOW=
+  while read -r s _; do
+    case "$s" in "") ;; lore) lore=1 ;; *) others="$others,$(jq -nc --arg v "mcp($s/*)" '$v')" ;; esac
+  done < <(agy mcp list 2>/dev/null | tail -n +2)
+  [ -n "$lore" ] || return 0
+  MCP_DENY='"mcp(lore/create_note)","mcp(lore/update_note)","mcp(lore/forget)","mcp(lore/list_projects)","mcp(lore/list_recent)"'"$others"
+  MCP_ALLOW='"mcp(lore/get_context)","mcp(lore/search)","mcp(lore/read)"'
+}
 agy_start() { # $1=dir $2=write|read $3=schema path or "" $4=prompt $5=session id or ""
   agy_signin
   local d="$1" n; n=$(find "$d" -maxdepth 1 -name 'events*.jsonl' | wc -l | tr -d ' ')
-  local deny='"command(*)","mcp(*)"' note="You cannot run shell commands; use your file reading and search tools. Do not try to build or test."
+  agy_mcp
+  local deny="\"command(*)\",$MCP_DENY" note="You cannot run shell commands; use your file reading and search tools. Do not try to build or test."
   local a=(agy -p= --input-format stream-json --output-format stream-json --add-dir "$WORK" --settings "$d/settings$n.json")
   if [ -n "$UNSAFE" ] && [ "$2" = write ] && [ "${SIDEKICKS_AGY_SHELL:-}" != 0 ]; then
     a+=(--mode accept-edits)
     note="You can run shell commands, for example to build and test. They are not sandboxed: they run with the user's full access. Change files only inside the workspace and temporary folders, and do not commit. Say in your report what you changed outside the workspace, such as installed packages."
-    echo '{"enableTerminalSandbox":false,"toolPermission":"always-proceed","permissions":{"deny":["mcp(*)"],"allow":["read_file(*)"]}}' >"$d/settings$n.json"
+    echo '{"enableTerminalSandbox":false,"toolPermission":"always-proceed","permissions":{"deny":['"$MCP_DENY"'],"allow":["read_file(*)"'"${MCP_ALLOW:+,$MCP_ALLOW}"']}}' >"$d/settings$n.json"
   elif [ "$2" = write ] && agy_shell; then
     a+=(--mode accept-edits --sandbox)
     note="You can run shell commands, for example to build and test. They run in a sandbox: they can write only inside the workspace and temporary folders, have no network, and cannot change .git, so do not commit or install packages. Never ask to run a command outside the sandbox: it is refused and ends your run without an answer. Say in your report if the sandbox stopped a command."
-    agy_reads | jq -Rsc '{enableTerminalSandbox:true,toolPermission:"proceed-in-sandbox",permissions:{deny:["mcp(*)"],allow:(split("\n")|map(select(length>0))|unique|map("read_file(\(.))"))}}' >"$d/settings$n.json"
+    agy_reads | jq -Rsc --argjson deny "[$MCP_DENY]" --argjson mcp "[${MCP_ALLOW}]" '{enableTerminalSandbox:true,toolPermission:"proceed-in-sandbox",permissions:{deny:$deny,allow:((split("\n")|map(select(length>0))|unique|map("read_file(\(.))"))+$mcp)}}' >"$d/settings$n.json"
   else
     if [ "$2" = write ]; then a+=(--mode accept-edits)
     else deny="\"write_file(*)\",$deny"; note="$note This is a read-only task: do not create or change any file."; fi
     # Deny rules are what enforce the mode: in print mode --add-dir allows writes, and command allow rules also pass chained commands.
-    echo "{\"permissions\":{\"deny\":[$deny]${UNSAFE:+,\"allow\":[\"read_file(*)\"]}}}" >"$d/settings$n.json"
+    local allow="${UNSAFE:+\"read_file(*)\"}"; allow="$allow${allow:+${MCP_ALLOW:+,}}$MCP_ALLOW"
+    echo "{\"permissions\":{\"deny\":[$deny]${allow:+,\"allow\":[$allow]}}}" >"$d/settings$n.json"
   fi
   [ -n "$3" ] && a+=(--json-schema "$3")
   [ -n "${5:-}" ] && a+=(--conversation "$5")

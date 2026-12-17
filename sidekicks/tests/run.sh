@@ -31,6 +31,7 @@ cat >"$T/bin/agy" <<'EOF'
 #!/bin/sh
 case "$1" in
   --version) echo 1.5.21; exit 0;;
+  mcp) echo "NAME TYPE STATUS COMMAND/URL"; [ -z "$STUB_AGY_MCP" ] || printf '%s\n' $STUB_AGY_MCP | sed 's/$/ http enabled http:\/\/x/'; exit 0;;
   -p) echo '{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.68},{"window":"5h","remaining_fraction":0.95}]},{"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":0.5}]}]}}}'; exit 0;;
   --help) echo "--input-format --output-format --json-schema --conversation --settings --add-dir --mode ${STUB_AGY_OLD:-"--sandbox"}"; exit 0;;
 esac
@@ -172,6 +173,15 @@ suite() { # $1=sh|ps
   check "with no command or write ban" fails said 'command(\*)'
   SIDEKICKS_AGY_SHELL=1 agy_run sh2 read
   check "an agy read run gets none" eval 'fails logged --sandbox && said "command(\*)" && said "write_file(\*)"'
+  SIDEKICKS_AGY_SHELL=1 agy_run m0 write
+  check "an agy run without Lore keeps every MCP tool denied" eval 'said "\"mcp(\*)\"" && fails said "mcp(lore"'
+  STUB_AGY_MCP="lore other" agy_run m1 read
+  check "with Lore, its three read tools are allowed" eval 'said "mcp(lore/get_context)" && said "mcp(lore/search)" && said "mcp(lore/read)" && said "\"allow\""'
+  check "its other tools and other servers stay denied" eval 'said "mcp(lore/create_note)" && said "mcp(lore/forget)" && said "mcp(other/\*)" && fails said "\"mcp(\*)\""'
+  STUB_AGY_MCP="lore" SIDEKICKS_AGY_SHELL=1 agy_run m2 write
+  check "also in a sandboxed write run" eval 'said enableTerminalSandbox && said "mcp(lore/search)" && said "mcp(lore/update_note)"'
+  STUB_AGY_MCP="lore" SIDEKICKS_SANDBOX=off agy_run m3 write
+  check "and in an unsandboxed write run" eval 'said always-proceed && said "mcp(lore/read)" && said "mcp(lore/update_note)"'
   SIDEKICKS_AGY_SHELL=0 agy_run sh3 write
   check "and it can be turned off" eval 'fails logged --sandbox && said "command(\*)"'
   mkdir -p "$T/home/tool/bin" "$T/home/tool/lib" "$T/home/tool/secrets"

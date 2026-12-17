@@ -390,28 +390,43 @@ function Set-AgySignin {
   if (@($files | Where-Object { $_.Length -gt 0 }).Count) { $env:SSH_CONNECTION = '127.0.0.1 0 127.0.0.1 22' }
 }
 
+# MCP tools are denied. With a Lore server configured, its three read tools are the one exception: a deny rule beats an allow rule in agy
+# and only "mcp(*)" or "mcp(<server>/*)" can be a wildcard, so every other server and every other Lore tool is denied by name instead.
+function Get-AgyMcp {
+  $deny = @('mcp(*)'); $allow = @()
+  $servers = @(& agy mcp list 2>$null | Select-Object -Skip 1 | ForEach-Object { ($_ -split '\s+')[0] } | Where-Object { $_ })
+  if ($servers -contains 'lore') {
+    $deny = @('mcp(lore/create_note)', 'mcp(lore/update_note)', 'mcp(lore/forget)', 'mcp(lore/list_projects)', 'mcp(lore/list_recent)') + @($servers | Where-Object { $_ -ne 'lore' } | ForEach-Object { "mcp($_/*)" })
+    $allow = @('mcp(lore/get_context)', 'mcp(lore/search)', 'mcp(lore/read)')
+  }
+  return @{ Deny = $deny; Allow = $allow }
+}
+
 function Start-AgyJob([string]$Dir, [string]$Mode, [string]$SchemaPath, [string]$Prompt, [string]$Sid) {
   Set-AgySignin
   $n = @(Get-ChildItem -Path $Dir -Filter 'events*.jsonl' -ErrorAction SilentlyContinue).Count
-  $deny = @('command(*)', 'mcp(*)')
+  $mcp = Get-AgyMcp
+  $deny = @('command(*)') + $mcp.Deny
   $note = 'You cannot run shell commands; use your file reading and search tools. Do not try to build or test.'
   $settings = Join-Path $Dir "settings$n.json"
   $a = @('-p=', '--input-format', 'stream-json', '--output-format', 'stream-json', '--add-dir', $script:Work, '--settings', $settings)
   if ($Unsafe -and $Mode -eq 'write' -and $env:SIDEKICKS_AGY_SHELL -ne '0') {
     $a += @('--mode', 'accept-edits')
     $note = "You can run shell commands, for example to build and test. They are not sandboxed: they run with the user's full access. Change files only inside the workspace and temporary folders, and do not commit. Say in your report what you changed outside the workspace, such as installed packages."
-    $config = @{ enableTerminalSandbox = $false; toolPermission = 'always-proceed'; permissions = @{ deny = @('mcp(*)'); allow = @('read_file(*)') } }
+    $config = @{ enableTerminalSandbox = $false; toolPermission = 'always-proceed'; permissions = @{ deny = $mcp.Deny; allow = @('read_file(*)') + $mcp.Allow } }
   } elseif ($Mode -eq 'write' -and (Test-AgyShell)) {
     $a += @('--mode', 'accept-edits', '--sandbox')
     $note = 'You can run shell commands, for example to build and test. They run in a sandbox: they can write only inside the workspace and temporary folders, have no network, and cannot change .git, so do not commit or install packages. Never ask to run a command outside the sandbox: it is refused and ends your run without an answer. Say in your report if the sandbox stopped a command.'
     $allow = @(Get-AgyReads | ForEach-Object { "read_file($_)" })
-    $config = @{ enableTerminalSandbox = $true; toolPermission = 'proceed-in-sandbox'; permissions = @{ deny = @('mcp(*)'); allow = $allow } }
+    $config = @{ enableTerminalSandbox = $true; toolPermission = 'proceed-in-sandbox'; permissions = @{ deny = $mcp.Deny; allow = @($allow) + $mcp.Allow } }
   } else {
     if ($Mode -eq 'write') { $a += @('--mode', 'accept-edits') }
     else { $deny = @('write_file(*)') + $deny; $note = "$note This is a read-only task: do not create or change any file." }
     # Deny rules are what enforce the mode: in print mode --add-dir allows writes, and command allow rules also pass chained commands.
     $config = @{ permissions = @{ deny = $deny } }
-    if ($Unsafe) { $config.permissions.allow = @('read_file(*)') }
+    $allow = @(); if ($Unsafe) { $allow += 'read_file(*)' }
+    $allow += $mcp.Allow
+    if ($allow.Count) { $config.permissions.allow = $allow }
   }
   [System.IO.File]::WriteAllText($settings, (ConvertTo-Json -Depth 4 -InputObject $config), $Utf8)
   if ($SchemaPath) { $a += @('--json-schema', $SchemaPath) }

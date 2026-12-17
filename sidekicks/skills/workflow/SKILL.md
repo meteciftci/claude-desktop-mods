@@ -66,7 +66,7 @@ A worktree is a full copy of the project, so **never leave one behind**:
 
 Codex is the default. Use `-a agy` when the user asks for Antigravity, `agy` or a Gemini model, or sets `SIDEKICKS_AGENT=agy`. The commands, run directories and findings format are the same. `resume` remembers the agent of the run, so `-a` is not needed there. What differs:
 
-- **No MCP tools**, in any mode.
+- **No MCP tools**, in any mode. Exception: agy may call the Lore read tools (`get_context`, `search`, `read`) when a Lore server is configured; Lore writes stay denied.
 - **A shell only in `write` runs on macOS**, inside agy's terminal sandbox: it may build and test, but writes only in the workspace and temp folders, has **no network** and cannot change `.git` (no commit, no package install). Tests that need the network or write elsewhere are yours. Do not ask it to leave the sandbox: that ends the run without an answer. If a tool installed in the home folder is "not permitted", set `SIDEKICKS_AGY_READ=/its/folder`. `SIDEKICKS_AGY_SHELL=0` turns the shell off; `1` turns it on elsewhere (untried).
 - On Linux and Windows `write` runs have no shell: they only read and edit files, and every build, test and command is yours. Say so in the task.
 - `read`, `audit`, `challenge` and `review` have no shell anywhere and also deny file writes. For `challenge` and `review` the wrapper puts the diff into the prompt; contents of untracked files are not included, agy reads them itself.

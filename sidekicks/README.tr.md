@@ -111,7 +111,7 @@ Eklenti, `codex exec`, `codex exec resume`, `codex review` ve `agy` print modunu
 
 Varsayılan ajan Codex'tir. `agy` için bunu söylemeniz ("bu işi Antigravity'ye ver", "Gemini'den görüş al"), `-a agy` (Windows'ta `-Agent agy`) vermeniz ya da `SIDEKICKS_AGENT=agy` tanımlamanız yeterli. Komutlar, iş klasörleri ve bulgu biçimi aynıdır; `resume` işi oluşturan ajanla devam eder. Sınırları ise farklıdır:
 
-- **MCP araçları** hiçbir modda verilmez; shell de yalnız macOS'taki `write` işlerinde vardır. `audit`, `challenge`, `review` ve `read` işlerinde dosya da yazamaz. Betik bunu yalnız o iş için verilen bir ayar dosyasıyla yapar; kendi agy ayarlarınız değişmez. `--dangerously-skip-permissions` hiç kullanılmaz. [`SIDEKICKS_SANDBOX=off`](#sunucular-ve-konteynerler) bu sınırları gevşetir.
+- **MCP araçları** hiçbir modda verilmez (agy'de `lore` adlı bir Lore sunucusunun üç okuma aracı hariç: `get_context`, `search`, `read`; yazma araçları ve diğer tüm sunucular yine reddedilir; Lore yoksa hiçbir şey değişmez); shell de yalnız macOS'taki `write` işlerinde vardır. `audit`, `challenge`, `review` ve `read` işlerinde dosya da yazamaz. Betik bunu yalnız o iş için verilen bir ayar dosyasıyla yapar; kendi agy ayarlarınız değişmez. `--dangerously-skip-permissions` hiç kullanılmaz. [`SIDEKICKS_SANDBOX=off`](#sunucular-ve-konteynerler) bu sınırları gevşetir.
 - **macOS'taki shell**, agy'nin terminal sandbox'ında çalışır (`--sandbox`); böylece agy kendi işini derleyip test edebilir. agy 1.5.21 ile denendi: komutlar projeye (ya da işin worktree'sine) ve `/tmp`'ye yazabildi; ana klasörün başka yerine yazma, oradan ve `~/.config`'ten okuma, ağ ve `.git`'e yazma reddedildi. Projedeki dosyalar, `.env` dahil, okunabilir. Sandbox dışında komut çalıştırma isteği reddedilir ve iş yanıtsız biter. Kendi agy ayarlarınızdaki komut izin (allow) kuralları geçerli kalır ve o komutları sandbox dışına çıkarabilir.
 - Sandbox ana klasörü gizlediği için betik, orada kurulu yaygın araçların `bin`, `lib`, `libexec` ve `include` klasörlerine ve worktree'nin deposuna okuma izni verir. Başkalarını `SIDEKICKS_AGY_READ=/klasör[:/klasör]` ile ekleyin. `SIDEKICKS_AGY_SHELL=0` shell'i kapatır; `1` Linux ya da Windows'ta açar, bu denenmedi.
 - Shell'i olmayan `challenge` ve `review` işlerinde diff'i betik prompt'a ekler.
@@ -131,7 +131,7 @@ Linux sunucuda, konteynerde ya da SSH oturumunda ajanların sandbox'ı açılama
 Sonra yeni bir oturum açın. **Bu durumda ajanlar kullanıcınızın tüm yetkisiyle çalışır**: sizin erişebildiğiniz her dosyayı okuyup değiştirebilir, ağı kullanabilir ve sormadan her komutu çalıştırabilir. Yalnız bunun kabul edilebilir olduğu bir makine ya da konteynerde kullanın.
 
 - Codex `danger-full-access` ile çalışır. `read`, `audit`, `challenge` ve `review` işlerinin salt okunurluğu artık yalnız talimata dayanır; sonrasında `git status`'a bakın.
-- agy `write` işleri her sistemde, terminal sandbox'ı olmadan shell alır (`SIDEKICKS_AGY_SHELL=0` yine kapatır). Diğer işleri yine shell alamaz ve dosya yazamaz, ama proje dışını okuyabilir. MCP araçları yine reddedilir.
+- agy `write` işleri her sistemde, terminal sandbox'ı olmadan shell alır (`SIDEKICKS_AGY_SHELL=0` yine kapatır). Diğer işleri yine shell alamaz ve dosya yazamaz, ama proje dışını okuyabilir. MCP araçları yine reddedilir; yalnız o üç Lore okuma aracı hariç.
 - Worktree (`-w`) artık ajanı dosyalarınızdan uzak tutmaz; yalnız çalışması söylenen yerdir.
 - `status` bu işleri `sandbox=off` ile gösterir, `doctor` da sandbox'ın kapalı olduğunu söyler.
 
