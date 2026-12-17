@@ -189,6 +189,7 @@ OpenAI publishes its own Codex plugin for Claude Code, [openai/codex-plugin-cc](
 
 - Codex CLI flags change between versions. The wrapper was written against `codex exec --json -o --output-schema` and `codex exec resume`; `/sidekicks:setup` checks that your version has them.
 - Codex can exit with code 0 when its credits or limit ran out. The wrapper reads the error log for that and ends the run as `exit=75 error=limit`; Claude still checks `git status` for other quiet failures.
+- When the chosen Codex model is at capacity, Codex retries five times and writes each try to the events. `status <name>` shows `running, waiting: model at capacity (retry n/5)` (bash wrapper) and a run that gives up ends with `error=capacity`; use another model or agent then.
 
 ## License
 

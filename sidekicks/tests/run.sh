@@ -23,6 +23,8 @@ esac
 [ "$1" = exec ] && [ -n "$STUB_LIMIT" ] && echo "You have hit your usage limit." >&2
 [ "$1" = exec ] && [ -n "$STUB_WRITE" ] && echo changed >"$STUB_WRITE"
 [ "$1" = exec ] && [ -z "$STUB_QUIET" ] && echo '{"type":"thread.started","thread_id":"T1"}'
+[ "$1" = exec ] && [ -n "$STUB_CAP" ] && echo '{"type":"error","message":"Reconnecting... 2/5 (Selected model is at capacity. Please try a different model.)"}'
+[ "$1" = exec ] && [ "$STUB_CAP" = fail ] && exit 1
 sleep "${STUB_SLEEP:-0}"
 [ "$1" = review ] && echo "review text"
 while [ $# -gt 0 ]; do [ "$1" = -o ] && echo report >"$2"; shift; done
@@ -75,6 +77,14 @@ suite() { # $1=sh|ps
   check "limits answers the same from that reading" eval '[ "$(X limits 2>&1)" = "$out" ]'
   check "a Codex run that hit its limit is reported as failed" eval 'STUB_LIMIT=1 X run hit read task && X wait hit && grep -q "^exit=75 .*error=limit" .sidekicks-runs/hit/done'
   check "a run that did not hit a limit is not" eval 'grep -q "^exit=0 " .sidekicks-runs/a/done'
+  check "a Codex run that ends at a model's capacity says so" eval 'STUB_CAP=fail X run cap1 read task && X wait cap1; grep -q "^exit=1 .*error=capacity" .sidekicks-runs/cap1/done'
+  check "a run that ended some other way does not" eval '! grep -q "error=capacity" .sidekicks-runs/a/done'
+  if [ "$kind" = sh ]; then
+    # only sidekicks.sh has the events while the job runs
+    STUB_CAP=wait STUB_SLEEP=4 X run cap2 read task >/dev/null 2>&1; sleep 1
+    check "status of a run waiting for a model at capacity says so" eval 'X status cap2 2>&1 | grep -q "waiting: model at capacity (retry 2/5)"'
+    X cancel cap2 >/dev/null 2>&1
+  fi
 
   : >"$SIDEKICKS_LOG"; X review r1 >/dev/null 2>&1; X wait r1 >/dev/null 2>&1
   check "review without a target reviews uncommitted changes" logged --uncommitted

@@ -101,6 +101,7 @@ Without `-m` / `-e` (or the `SIDEKICKS_MODEL` / `SIDEKICKS_EFFORT` environment v
 ## Pitfalls
 
 - **A run that hit its limit ends as `exit=75 error=limit`.** Codex can exit 0 when its credits or usage limit ran out; the wrapper reads its error log and reports that as a failure. Other quiet failures can still look like `exit=0`, so confirm with `git status` that files actually changed.
+- **A model at capacity is a wait, not a failure of the task.** When OpenAI has no room for the chosen Codex model, Codex retries five times and says so in the events, not in the error log. `status <name>` then shows `running, waiting: model at capacity (retry n/5)` (`sidekicks.sh` only; `sidekicks.ps1` has the events when the job ends). If it stays that way for a few minutes, cancel the run and start it again with another Codex model or hand it to another agent. After the five tries the run ends as `error=capacity`, and a second attempt with the same model usually meets the same wall.
 - **Two agents writing the same file overwrite each other.** Keep file sets disjoint, run them one after the other, or give each its own worktree with `-w` and `land` them one by one.
 - **Codex's sandbox may not be able to run** builds, devices or servers. Verification stays with you.
 - **"Tests pass" may mean a subset ran.** Run the full suite yourself.

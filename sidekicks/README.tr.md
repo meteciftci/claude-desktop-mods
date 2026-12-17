@@ -189,6 +189,7 @@ OpenAI, Claude Code için kendi Codex eklentisini yayımlıyor: [openai/codex-pl
 
 - Codex CLI bayrakları sürümden sürüme değişir. Betik `codex exec --json -o --output-schema` ve `codex exec resume` komutlarına göre yazıldı; `/sidekicks:setup` sürümünüzde bunların bulunduğunu kontrol eder.
 - Codex, kredisi veya limiti bittiğinde de 0 koduyla çıkabilir. Betik bunu hata günlüğünden anlar ve işi `exit=75 error=limit` ile bitirir; başka sessiz hatalar için Claude yine `git status` bakar.
+- Seçilen Codex modeli kapasite sınırındayken Codex beş kez yeniden dener ve her denemeyi olaylara yazar. `status <ad>` bash betiğinde `running, waiting: model at capacity (retry n/5)` gösterir; vazgeçen iş `error=capacity` ile biter. O zaman başka bir model ya da ajan kullanın.
 
 ## Lisans
 

@@ -252,6 +252,15 @@ launched() { # $1=dir: return only once the job has recorded its own pid
 }
 # Codex can exit 0 although its credits or usage limit ran out; its error log says so, and the run is then reported as failed (75).
 LIMIT_WORDS='usage limit|out of credits|credits? (have|has )?(run out|exhausted)|rate limit'
+# Codex retries a model that is at capacity up to five times, writing each try as an error event (not to err*.log) and waiting meanwhile.
+CAP_WORDS='at capacity'
+capacity() { # $1=dir: print "retry n/5" when the newest event of the run is such an error
+  local f last; f=$(ls -t "$1"/events*.jsonl 2>/dev/null | head -n 1 || true); [ -n "$f" ] || return 1
+  last=$(tail -n 1 "$f" 2>/dev/null); case "$last" in *'"type":"error"'*) ;; *) return 1;; esac
+  printf '%s' "$last" | grep -qiE "$CAP_WORDS" || return 1
+  printf '%s\n' "$last" | sed -n 's/.*Reconnecting\.\.\. \([0-9]*\/[0-9]*\).*/retry \1/p'; return 0
+}
+cap_state() { local r; r=$(capacity "$1") || return 0; printf ', waiting: model at capacity (%s); consider cancelling and using another model or agent' "${r:-retrying}"; }
 start() { # $1=dir, rest=codex command; runs it in the background and records the session id
   local d="$1"; shift; local n; n=$(find "$d" -maxdepth 1 -name 'events*.jsonl' | wc -l | tr -d ' ')
   local ev="$d/events$n.jsonl" out="$d/out$n.md"
@@ -259,7 +268,7 @@ start() { # $1=dir, rest=codex command; runs it in the background and records th
   # Double fork + nohup: the job survives the calling shell. stdin from /dev/null so Codex never waits for input.
   ( ( set +e; cd "$WORK"; job_pid "$d"; nohup "$@" -o "$out" </dev/null >"$ev" 2>"$d/err$n.log"; code=$?
       cd "$ROOT"; sid=$(grep -m1 -o '"thread_id":"[^"]*"' "$ev" | cut -d'"' -f4); [ -n "$sid" ] && echo "$sid" >"$d/session"
-      note=""; if [ "$code" = 0 ] && grep -qiE "$LIMIT_WORDS" "$d/err$n.log" 2>/dev/null; then code=75; note=" error=limit"; fi
+      note=""; if [ "$code" = 0 ] && grep -qiE "$LIMIT_WORDS" "$d/err$n.log" 2>/dev/null; then code=75; note=" error=limit"; elif [ "$code" != 0 ] && [ "$code" != 130 ] && capacity "$d" >/dev/null; then note=" error=capacity"; fi
       echo "exit=$code out=$out$note$(wt_tidy "$d")" >"$d/done" ) >/dev/null 2>&1 & )
   launched "$d"
   echo "started: $d ($LABEL, output $out)"
@@ -559,7 +568,7 @@ Review $(target ${TGT[@]+"${TGT[@]}"}).")
           lines="${2:-15}"; case "$lines" in ''|*[!0-9]*) echo "lines must be a number" >&2; exit 2;; esac
           f=$(ls -t "$d"/events*.jsonl "$d"/review.md 2>/dev/null | head -n 1 || true)
           [ -n "$f" ] || { echo "run '$1' has written no events yet" >&2; exit 1; }
-          if [ -s "$d/done" ]; then echo "state: $(cat "$d/done")"; elif alive "$d"; then echo "state: running"; else echo "state: dead"; fi
+          if [ -s "$d/done" ]; then echo "state: $(cat "$d/done")"; elif alive "$d"; then echo "state: running$(cap_state "$d")"; else echo "state: dead"; fi
           echo "last write to $(basename "$f"): $(span $(( $(date +%s) - $(mtime "$f") )) ) ago"
           tail -n "$lines" "$f" | cut -c1-300;;
   status) found=0
@@ -567,7 +576,7 @@ Review $(target ${TGT[@]+"${TGT[@]}"}).")
             d="${d%/}"; [ -d "$d" ] || continue
             found=1
             if [ -s "$d/done" ]; then state=$(cat "$d/done")
-            elif alive "$d"; then state=running
+            elif alive "$d"; then state="running$(cap_state "$d")"
             elif [ -s "$d/done" ]; then state=$(cat "$d/done")   # it finished between the two checks
             else state="dead (ended without a result; see $d)"; fi
             printf '%-28s %s  [%s]\n' "$(basename "$d")" "$state" "$(about "$d")"
